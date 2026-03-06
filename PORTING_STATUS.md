@@ -85,6 +85,12 @@ Last updated: 2026-03-06
   - Added `LiteralString`
   - Added tests:
     - `ch.njol.skript.lang.LiteralStringCompatibilityTest`
+- Added default-expression validation compatibility helpers:
+  - Added `DefaultExpressionUtils`
+  - Extended `SkriptParser` with `PARSE_EXPRESSIONS`, `PARSE_LITERALS`, and `ExprInfo`
+  - Added `StringUtils` utility shim (`join`, `multiply`)
+  - Added tests:
+    - `ch.njol.skript.lang.DefaultExpressionUtilsTest`
 - Main sources now compile successfully.
 - Legacy tests tied to removed `org.skriptlang.skript.core.*` were removed.
 - New language-focused test added:
@@ -102,6 +108,8 @@ Last updated: 2026-03-06
   - `./gradlew build` passed (2026-03-06, input-source compatibility unit).
   - `./gradlew test` passed (2026-03-06, literal string compatibility unit).
   - `./gradlew build` passed (2026-03-06, literal string compatibility unit).
+  - `./gradlew test` passed (2026-03-06, default expression utils unit).
+  - `./gradlew build` passed (2026-03-06, default expression utils unit).
 
 ## Important notes
 - Current compatibility classes are intentionally minimal to unblock module-level compilation.

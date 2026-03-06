@@ -9,7 +9,9 @@ import org.skriptlang.skript.registration.SyntaxInfo;
 
 public class SkriptParser {
 
-    public static final int ALL_FLAGS = 0;
+    public static final int PARSE_EXPRESSIONS = 1 << 0;
+    public static final int PARSE_LITERALS = 1 << 1;
+    public static final int ALL_FLAGS = PARSE_EXPRESSIONS | PARSE_LITERALS;
 
     private final String input;
     private final int flags;
@@ -23,6 +25,12 @@ public class SkriptParser {
 
     public static class ParseResult {
         public String expr = "";
+    }
+
+    public static class ExprInfo {
+        public int flagMask = ALL_FLAGS;
+        public boolean[] isPlural = new boolean[0];
+        public int time;
     }
 
     public static String notOfType(Class<?>[] types) {
