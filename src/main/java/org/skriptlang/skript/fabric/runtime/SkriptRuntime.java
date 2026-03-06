@@ -1,22 +1,24 @@
-package kim.biryeong.skriptFabric;
+package org.skriptlang.skript.fabric.runtime;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.server.MinecraftServer;
+import org.skriptlang.skript.fabric.event.SkriptEventDispatcher;
+import org.skriptlang.skript.fabric.event.StimuliEventBridge;
 import org.slf4j.Logger;
 
-final class SkriptRuntime {
+public final class SkriptRuntime {
 
     private final Logger logger;
     private final StimuliEventBridge stimuliEventBridge;
     private final AtomicBoolean running = new AtomicBoolean(false);
 
-    SkriptRuntime(Logger logger) {
+    public SkriptRuntime(Logger logger) {
         this.logger = logger;
         SkriptEventDispatcher dispatcher = new SkriptEventDispatcher();
         this.stimuliEventBridge = new StimuliEventBridge(dispatcher);
     }
 
-    void start(MinecraftServer server) {
+    public void start(MinecraftServer server) {
         if (!running.compareAndSet(false, true)) {
             return;
         }
@@ -25,7 +27,7 @@ final class SkriptRuntime {
         logger.info("Skript runtime started.");
     }
 
-    void stop(MinecraftServer server) {
+    public void stop(MinecraftServer server) {
         if (!running.compareAndSet(true, false)) {
             return;
         }

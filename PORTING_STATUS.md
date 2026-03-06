@@ -16,6 +16,11 @@ Last updated: 2026-03-06
 - Fabric template project initialized with Loom and official Mojang mappings.
 - Added Stimuli dependency and metadata dependency:
   - `xyz.nucleoid:stimuli:0.5.2+1.21.8`
+- Refactored package layout to upstream-aligned namespace:
+  - `org.skriptlang.skript.fabric` (entrypoint)
+  - `org.skriptlang.skript.fabric.bootstrap`
+  - `org.skriptlang.skript.fabric.runtime`
+  - `org.skriptlang.skript.fabric.event`
 - Added bootstrap/runtime/event bridge skeleton:
   - `SkriptBootstrap`
   - `SkriptRuntime`
@@ -53,3 +58,6 @@ Last updated: 2026-03-06
 - Stimuli Maven metadata confirms `0.5.2+1.21.8` exists and matches target MC version.
 - Keep Mojang mappings (`loom.officialMojangMappings()`), use mixins only where Fabric API/Stimuli cannot cover behavior.
 - Important mapping note: in this repo (`officialMojangMappings`), Stimuli event signatures use Mojang names (e.g. `ServerPlayer`, `InteractionResult`) instead of Yarn names.
+- Session persistence rules are now codified in:
+  - `AGENTS.md`
+  - `RULES.md`

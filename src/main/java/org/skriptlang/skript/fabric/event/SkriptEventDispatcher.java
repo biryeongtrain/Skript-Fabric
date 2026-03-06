@@ -1,4 +1,4 @@
-package kim.biryeong.skriptFabric;
+package org.skriptlang.skript.fabric.event;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.ChatType;
@@ -11,7 +11,7 @@ import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
 
-final class SkriptEventDispatcher {
+public final class SkriptEventDispatcher {
 
     SkriptEventResult onBlockBreak(ServerPlayer player, ServerLevel world, BlockPos pos) {
         return SkriptEventResult.PASS;

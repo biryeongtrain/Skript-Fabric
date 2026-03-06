@@ -1,8 +1,9 @@
-package kim.biryeong.skriptFabric;
+package org.skriptlang.skript.fabric;
 
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.api.FabricLoader;
+import org.skriptlang.skript.fabric.bootstrap.SkriptBootstrap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

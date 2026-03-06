@@ -1,4 +1,4 @@
-package kim.biryeong.skriptFabric;
+package org.skriptlang.skript.fabric.event;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.world.InteractionResult;
@@ -11,7 +11,7 @@ import xyz.nucleoid.stimuli.event.player.PlayerCommandEvent;
 import xyz.nucleoid.stimuli.event.player.PlayerDamageEvent;
 import xyz.nucleoid.stimuli.event.player.PlayerDeathEvent;
 
-final class StimuliEventBridge {
+public final class StimuliEventBridge {
 
     private final SkriptEventDispatcher dispatcher;
     private final AtomicBoolean registered = new AtomicBoolean(false);
@@ -32,7 +32,7 @@ final class StimuliEventBridge {
 
     private final PlayerDeathEvent playerDeathListener;
 
-    StimuliEventBridge(SkriptEventDispatcher dispatcher) {
+    public StimuliEventBridge(SkriptEventDispatcher dispatcher) {
         this.dispatcher = dispatcher;
 
         this.blockBreakListener = (player, world, pos) ->
@@ -61,7 +61,7 @@ final class StimuliEventBridge {
                 dispatcher.onPlayerDeath(player, source).toStimuliEventResult();
     }
 
-    void register() {
+    public void register() {
         if (!registered.compareAndSet(false, true)) {
             return;
         }
@@ -76,7 +76,7 @@ final class StimuliEventBridge {
         Stimuli.global().listen(PlayerDeathEvent.EVENT, playerDeathListener);
     }
 
-    void unregister() {
+    public void unregister() {
         if (!registered.compareAndSet(true, false)) {
             return;
         }

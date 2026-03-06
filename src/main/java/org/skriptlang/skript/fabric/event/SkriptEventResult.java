@@ -1,4 +1,4 @@
-package kim.biryeong.skriptFabric;
+package org.skriptlang.skript.fabric.event;
 
 import net.minecraft.world.InteractionResult;
 import xyz.nucleoid.stimuli.event.EventResult;
