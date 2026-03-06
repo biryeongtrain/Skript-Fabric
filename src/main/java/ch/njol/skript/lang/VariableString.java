@@ -1,6 +1,8 @@
 package ch.njol.skript.lang;
 
 import ch.njol.skript.util.StringMode;
+import org.jetbrains.annotations.Nullable;
+import org.skriptlang.skript.lang.event.SkriptEvent;
 
 public final class VariableString {
 
@@ -17,6 +19,9 @@ public final class VariableString {
     }
 
     public static VariableString newInstance(String value, StringMode mode) {
+        if (value == null) {
+            return null;
+        }
         return new VariableString(value, mode);
     }
 
@@ -26,6 +31,22 @@ public final class VariableString {
 
     public StringMode mode() {
         return mode;
+    }
+
+    public StringMode getMode() {
+        return mode;
+    }
+
+    public boolean isSimple() {
+        return !value.contains("%");
+    }
+
+    public String toString(@Nullable SkriptEvent event, boolean debug) {
+        return value;
+    }
+
+    public String toString(@Nullable SkriptEvent event) {
+        return value;
     }
 
     @Override
