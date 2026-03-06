@@ -81,6 +81,10 @@ Last updated: 2026-03-06
   - Added `LiteralUtils` shim required by input parsing flow
   - Added tests:
     - `ch.njol.skript.lang.InputSourceCompatibilityTest`
+- Added literal string compatibility type:
+  - Added `LiteralString`
+  - Added tests:
+    - `ch.njol.skript.lang.LiteralStringCompatibilityTest`
 - Main sources now compile successfully.
 - Legacy tests tied to removed `org.skriptlang.skript.core.*` were removed.
 - New language-focused test added:
@@ -96,6 +100,8 @@ Last updated: 2026-03-06
   - `./gradlew build` passed (2026-03-06, expression list compatibility unit).
   - `./gradlew test` passed (2026-03-06, input-source compatibility unit).
   - `./gradlew build` passed (2026-03-06, input-source compatibility unit).
+  - `./gradlew test` passed (2026-03-06, literal string compatibility unit).
+  - `./gradlew build` passed (2026-03-06, literal string compatibility unit).
 
 ## Important notes
 - Current compatibility classes are intentionally minimal to unblock module-level compilation.
@@ -107,7 +113,7 @@ Last updated: 2026-03-06
    - `SkriptParser`를 pattern compiler/token parser 수준으로 고도화 (현재는 light regex bridge)
    - `ScriptLoader.loadItems(...)`를 실제 라인/노드 파싱 로직으로 확장 (현재는 minimal dispatch + node context + next chain)
    - `ReturnHandler` stack과 section-trigger 실행 semantics를 upstream 수준으로 보강
-   - remaining legacy classes port (`Variable`, `UnparsedLiteral`, `LiteralString`, etc.)
+   - remaining legacy classes port (`Variable`, `UnparsedLiteral`, core parser/function internals, etc.)
 2. Wire Fabric/Stimuli runtime to `ch.njol.skript.lang.SkriptEvent` trigger execution path.
 3. Add regression tests for converted expressions, in-place changes, and event loading/dispatch behavior.
 
