@@ -107,6 +107,10 @@ public final class ParserInstance {
         return currentEventName;
     }
 
+    public Class<?>[] getCurrentEventClasses() {
+        return currentEventClasses;
+    }
+
     public void setCurrentSections(List<TriggerSection> currentSections) {
         this.currentSections = currentSections == null ? new ArrayList<>() : currentSections;
     }

@@ -31,10 +31,17 @@ public abstract class Effect extends Statement {
         if (input == null || input.isBlank()) {
             return null;
         }
+        String expression = input.trim();
+
+        EffectSection section = EffectSection.parse(expression, defaultError, sectionNode, triggerItems);
+        if (section != null) {
+            return new EffectSectionEffect(section);
+        }
+
         var iterator = Skript.instance().syntaxRegistry().syntaxes(SyntaxRegistry.EFFECT).iterator();
         @SuppressWarnings({"rawtypes", "unchecked"})
         Effect effect = (Effect) SkriptParser.parseModern(
-                input.trim(),
+                expression,
                 (Iterator) iterator,
                 ParseContext.DEFAULT,
                 defaultError

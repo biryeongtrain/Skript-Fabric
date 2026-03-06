@@ -34,6 +34,11 @@ public abstract class Statement extends TriggerItem implements SyntaxElement {
             return effect;
         }
 
+        Condition condition = Condition.parse(expression, defaultError);
+        if (condition != null) {
+            return condition;
+        }
+
         var iterator = Skript.instance().syntaxRegistry().syntaxes(SyntaxRegistry.STATEMENT).iterator();
         @SuppressWarnings({"rawtypes", "unchecked"})
         Statement statement = (Statement) SkriptParser.parseModern(
