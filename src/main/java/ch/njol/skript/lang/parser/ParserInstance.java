@@ -28,6 +28,8 @@ public final class ParserInstance {
     private final Map<Class<? extends Data>, Data> data = new ConcurrentHashMap<>();
     private @Nullable Script currentScript;
     private @Nullable Node node;
+    private @Nullable String currentEventName;
+    private Class<?>[] currentEventClasses = new Class<?>[0];
 
     public static ParserInstance get() {
         return LOCAL.get();
@@ -71,5 +73,33 @@ public final class ParserInstance {
 
     public void setNode(@Nullable Node node) {
         this.node = node;
+    }
+
+    public void setCurrentEvent(String eventName, Class<?>... eventClasses) {
+        this.currentEventName = eventName;
+        this.currentEventClasses = eventClasses == null ? new Class<?>[0] : eventClasses;
+    }
+
+    public void deleteCurrentEvent() {
+        this.currentEventName = null;
+        this.currentEventClasses = new Class<?>[0];
+    }
+
+    public boolean isCurrentEvent(Class<?>... eventClasses) {
+        if (currentEventClasses.length == 0 || eventClasses == null || eventClasses.length == 0) {
+            return false;
+        }
+        for (Class<?> expected : eventClasses) {
+            for (Class<?> current : currentEventClasses) {
+                if (expected.isAssignableFrom(current) || current.isAssignableFrom(expected)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    public @Nullable String getCurrentEventName() {
+        return currentEventName;
     }
 }

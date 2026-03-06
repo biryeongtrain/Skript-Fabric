@@ -25,6 +25,12 @@ Last updated: 2026-03-06
   - `org.skriptlang.skript.util.*` minimal utility/registry/event abstractions
   - `org.skriptlang.skript.registration.*` minimal syntax registry/info scaffolding
   - placeholder classes for `org.skriptlang.skript.common.*` and `org.skriptlang.skript.bukkit.base.types.*` references used by language module
+- Added first-pass upstream-aligned `ch.njol.skript.lang` core implementations:
+  - Expanded `ch.njol.skript.lang.Expression` from stub to richer contract
+  - Added `Loopable`, `Simplifiable`, and `ConvertedExpression`
+  - Added `SkriptEvent` + `SkriptEventInfo` compatibility layer
+  - Added `Statement` + `TriggerItem` minimal execution chain scaffolding
+  - Added parser/runtime support APIs used by the above (`ParserInstance` current-event context, `Trigger` debug metadata, `SyntaxRegistry.EVENT`)
 - Main sources now compile successfully.
 - Legacy tests tied to removed `org.skriptlang.skript.core.*` were removed.
 - New language-focused test added:
@@ -38,11 +44,11 @@ Last updated: 2026-03-06
 - Remaining port work is now mainly behavior fidelity work (not basic compile plumbing).
 
 ## Immediate next milestones
-1. Replace compatibility stubs with real implementations package-by-package, starting from:
-   - `ch.njol.skript.lang` parser/expression/runtime contracts
-   - config node model used by `Entry*` and `Structure`
-2. Introduce Fabric/NMS-backed event execution path and wire `SkriptEvent` context from server events.
-3. Reintroduce incremental tests for language runtime behavior (parser/entry/structure/property) before event-layer work.
+1. Second-pass `ch.njol.skript.lang` port:
+   - `Section`/`TriggerSection`/`Effect`/`Condition` 실행 흐름 실구현
+   - `SkriptParser`를 점진적으로 실제 파서 로직으로 대체
+2. Wire Fabric/Stimuli runtime to `ch.njol.skript.lang.SkriptEvent` trigger execution path.
+3. Add regression tests for converted expressions, in-place changes, and event loading/dispatch behavior.
 
 ## Notes for next session
 - Session rules remain in:

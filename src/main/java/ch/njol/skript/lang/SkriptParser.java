@@ -19,6 +19,7 @@ public class SkriptParser {
     }
 
     public static class ParseResult {
+        public String expr = "";
     }
 
     public static String notOfType(Class<?>[] types) {
@@ -47,7 +48,8 @@ public class SkriptParser {
         while (iterator.hasNext()) {
             SyntaxElementInfo<? extends E> info = iterator.next();
             try {
-                return info.getElementClass().getDeclaredConstructor().newInstance();
+                E element = info.getElementClass().getDeclaredConstructor().newInstance();
+                return element;
             } catch (ReflectiveOperationException ignored) {
             }
         }
@@ -64,7 +66,8 @@ public class SkriptParser {
         while (iterator.hasNext()) {
             SyntaxInfo<? extends E> info = iterator.next();
             try {
-                return info.type().getDeclaredConstructor().newInstance();
+                E element = info.type().getDeclaredConstructor().newInstance();
+                return element;
             } catch (ReflectiveOperationException ignored) {
             }
         }

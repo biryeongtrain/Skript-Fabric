@@ -9,6 +9,8 @@ public class Trigger {
     private final String name;
     private final Object event;
     private final List<Object> items;
+    private int lineNumber = -1;
+    private String debugLabel = "unknown trigger";
 
     public Trigger(Script script, String name, Object event, List<Object> items) {
         this.script = script;
@@ -31,5 +33,21 @@ public class Trigger {
 
     public List<Object> getItems() {
         return items;
+    }
+
+    public void setLineNumber(int lineNumber) {
+        this.lineNumber = lineNumber;
+    }
+
+    public int getLineNumber() {
+        return lineNumber;
+    }
+
+    public void setDebugLabel(String debugLabel) {
+        this.debugLabel = debugLabel;
+    }
+
+    public String getDebugLabel() {
+        return debugLabel;
     }
 }

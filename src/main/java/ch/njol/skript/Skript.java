@@ -13,6 +13,7 @@ public class Skript implements SkriptAddon {
     private static final Logger LOGGER = LoggerFactory.getLogger("skript-fabric");
     private static final Skript INSTANCE = new Skript();
     private static volatile boolean acceptRegistrations = false;
+    private static volatile boolean debug = false;
 
     private final SyntaxRegistryService syntaxRegistryService = new SyntaxRegistryService();
     private final ExperimentRegistry experimentRegistry = new ExperimentRegistry(this);
@@ -48,6 +49,14 @@ public class Skript implements SkriptAddon {
 
     public static void debug(String message) {
         LOGGER.debug(message);
+    }
+
+    public static boolean debug() {
+        return debug;
+    }
+
+    public static void setDebug(boolean value) {
+        debug = value;
     }
 
     public static ExperimentRegistry experiments() {

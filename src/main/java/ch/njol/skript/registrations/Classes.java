@@ -80,4 +80,18 @@ public final class Classes {
         }
         return null;
     }
+
+    @SuppressWarnings("unchecked")
+    public static <T> T clone(T value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Cloneable) {
+            try {
+                return (T) value.getClass().getMethod("clone").invoke(value);
+            } catch (ReflectiveOperationException ignored) {
+            }
+        }
+        return value;
+    }
 }
