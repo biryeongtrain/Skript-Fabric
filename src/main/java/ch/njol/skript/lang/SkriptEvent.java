@@ -13,8 +13,10 @@ import java.util.Locale;
 import org.jetbrains.annotations.Nullable;
 import org.skriptlang.skript.lang.entry.EntryContainer;
 import org.skriptlang.skript.lang.script.Script;
+import org.skriptlang.skript.lang.structure.StructureInfo;
 import org.skriptlang.skript.lang.structure.Structure;
 import org.skriptlang.skript.lang.structure.Structure.StructureData;
+import org.skriptlang.skript.registration.SyntaxInfo;
 
 @SuppressWarnings("NotNullFieldNotInitialized")
 public abstract class SkriptEvent extends Structure {
@@ -137,10 +139,16 @@ public abstract class SkriptEvent extends Structure {
         ParserInstance.get().getData(StructureData.class).node = sectionNode;
 
         var iterator = Skript.instance().syntaxRegistry().syntaxes(org.skriptlang.skript.registration.SyntaxRegistry.EVENT).iterator();
-        iterator = new ConsumingIterator<>(iterator, info ->
-                ParserInstance.get().getData(StructureData.class).structureInfo =
-                        (SkriptEventInfo<?>) SyntaxElementInfo.fromModernRaw(info)
-        );
+        iterator = new ConsumingIterator<>(iterator, info -> {
+            StructureData structureData = ParserInstance.get().getData(StructureData.class);
+            if (info instanceof SyntaxInfo.Structure<?> structureInfo) {
+                @SuppressWarnings("unchecked")
+                SyntaxInfo.Structure<? extends Structure> typed = (SyntaxInfo.Structure<? extends Structure>) structureInfo;
+                structureData.structureInfo = new StructureInfo<>(typed);
+            } else {
+                structureData.structureInfo = null;
+            }
+        });
 
         try (ParseLogHandler parseLogHandler = SkriptLogger.startParseLogHandler()) {
             @SuppressWarnings({"rawtypes", "unchecked"})

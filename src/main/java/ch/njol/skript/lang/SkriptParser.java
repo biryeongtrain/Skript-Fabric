@@ -1,6 +1,9 @@
 package ch.njol.skript.lang;
 
+import ch.njol.skript.Skript;
+import ch.njol.util.Kleenean;
 import java.util.Iterator;
+import java.util.regex.Pattern;
 import org.jetbrains.annotations.Nullable;
 import org.skriptlang.skript.registration.SyntaxInfo;
 
@@ -45,13 +48,25 @@ public class SkriptParser {
             ParseContext context,
             @Nullable String defaultError
     ) {
+        String input = expr == null ? "" : expr.trim();
         while (iterator.hasNext()) {
             SyntaxElementInfo<? extends E> info = iterator.next();
-            try {
-                E element = info.getElementClass().getDeclaredConstructor().newInstance();
-                return element;
-            } catch (ReflectiveOperationException ignored) {
+            int matchedPattern = matchPattern(input, info.getPatterns());
+            if (matchedPattern < 0) {
+                continue;
             }
+            E element = instantiate(info.getElementClass());
+            if (element == null) {
+                continue;
+            }
+            ParseResult parseResult = new ParseResult();
+            parseResult.expr = input;
+            if (element.init(new Expression<?>[0], matchedPattern, Kleenean.FALSE, parseResult)) {
+                return element;
+            }
+        }
+        if (defaultError != null && !defaultError.isBlank()) {
+            Skript.error(defaultError);
         }
         return null;
     }
@@ -63,14 +78,129 @@ public class SkriptParser {
             ParseContext context,
             @Nullable String defaultError
     ) {
+        String input = expr == null ? "" : expr.trim();
         while (iterator.hasNext()) {
             SyntaxInfo<? extends E> info = iterator.next();
-            try {
-                E element = info.type().getDeclaredConstructor().newInstance();
+            int matchedPattern = matchPattern(input, info.patterns());
+            if (matchedPattern < 0) {
+                continue;
+            }
+            E element = instantiate(info.type());
+            if (element == null) {
+                continue;
+            }
+            ParseResult parseResult = new ParseResult();
+            parseResult.expr = input;
+            if (element.init(new Expression<?>[0], matchedPattern, Kleenean.FALSE, parseResult)) {
                 return element;
-            } catch (ReflectiveOperationException ignored) {
             }
         }
+        if (defaultError != null && !defaultError.isBlank()) {
+            Skript.error(defaultError);
+        }
         return null;
+    }
+
+    private static <E extends SyntaxElement> @Nullable E instantiate(Class<? extends E> type) {
+        try {
+            var constructor = type.getDeclaredConstructor();
+            constructor.setAccessible(true);
+            return constructor.newInstance();
+        } catch (ReflectiveOperationException ignored) {
+            return null;
+        }
+    }
+
+    private static int matchPattern(String expr, String[] patterns) {
+        if (patterns == null || patterns.length == 0) {
+            return 0;
+        }
+        for (int i = 0; i < patterns.length; i++) {
+            if (matches(expr, patterns[i])) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean matches(String expr, String pattern) {
+        if (pattern == null || pattern.isBlank()) {
+            return false;
+        }
+        String regex = compilePattern(pattern);
+        if (regex.isEmpty()) {
+            return false;
+        }
+        return Pattern.compile("^" + regex + "$", Pattern.CASE_INSENSITIVE)
+                .matcher(normalizeWhitespace(expr))
+                .matches();
+    }
+
+    private static String compilePattern(String pattern) {
+        String normalizedPattern = normalizePattern(pattern);
+        StringBuilder regex = new StringBuilder();
+
+        boolean inExpression = false;
+        int optionalDepth = 0;
+        for (int i = 0; i < normalizedPattern.length(); i++) {
+            char ch = normalizedPattern.charAt(i);
+            if (inExpression) {
+                if (ch == '%') {
+                    regex.append("(.+?)");
+                    inExpression = false;
+                }
+                continue;
+            }
+            if (ch == '%') {
+                inExpression = true;
+                continue;
+            }
+            if (Character.isWhitespace(ch)) {
+                regex.append("\\s+");
+                while (i + 1 < normalizedPattern.length() && Character.isWhitespace(normalizedPattern.charAt(i + 1))) {
+                    i++;
+                }
+                continue;
+            }
+            if (ch == '[') {
+                regex.append("(?:");
+                optionalDepth++;
+                continue;
+            }
+            if (ch == ']') {
+                if (optionalDepth > 0) {
+                    regex.append(")?");
+                    optionalDepth--;
+                }
+                continue;
+            }
+            if (ch == '(' || ch == ')' || ch == '|') {
+                regex.append(ch);
+                continue;
+            }
+            regex.append(Pattern.quote(String.valueOf(ch)));
+        }
+        while (optionalDepth-- > 0) {
+            regex.append(")?");
+        }
+        if (inExpression) {
+            return "";
+        }
+        return regex.toString();
+    }
+
+    private static String normalizePattern(String pattern) {
+        String normalized = normalizeWhitespace(pattern.trim());
+        normalized = normalized.replaceAll("\\d+¦", "");
+        normalized = normalized.replaceAll("\\[([^\\]]+)]\\s+", "[$1 ]");
+        normalized = normalized.replaceAll("([\\p{L}]+)/(\\p{L}+)", "($1|$2)");
+        return normalized;
+    }
+
+    private static String normalizeWhitespace(String value) {
+        if (value == null || value.isBlank()) {
+            return "";
+        }
+        return value.trim().replaceAll("\\s+", " ");
     }
 }

@@ -43,12 +43,21 @@ Last updated: 2026-03-06
   - Added section-claim parser context (`Section.SectionContext`) and effect-section context toggle
   - Added return-flow compatibility types (`ReturnHandler`, `ReturnableTrigger`, `SectionExitHandler`)
   - `Effect.parse(...)` now resolves `EffectSection` and wraps it with `EffectSectionEffect`
+- Added parser/registry behavior bridge for dynamic syntax registration:
+  - Implemented mutable `SyntaxRegistryService` store with register/clear APIs
+  - Added `Skript.register*` helper methods (`statement`, `condition`, `effect`, `section`, `structure`, `event`)
+  - Reworked `SkriptParser.parseModern/parseStatic` to do pattern matching + `init(...)` invocation
+  - Added minimal pattern features (`%expr%`, `[optional]`, `(a|b)`, `x/y` alternatives)
+  - Fixed modern-to-legacy structure info bridging in `Structure.parse(...)` and `SkriptEvent.parse(...)`
+  - Added regression tests:
+    - `ch.njol.skript.lang.SkriptParserRegistryTest`
 - Main sources now compile successfully.
 - Legacy tests tied to removed `org.skriptlang.skript.core.*` were removed.
 - New language-focused test added:
   - `org.skriptlang.skript.lang.experiment.ExperimentDataTest`
 - Latest verification:
-  - `./gradlew build` passed (2026-03-06, after execution-chain refactor unit).
+  - `./gradlew test` passed (2026-03-06, parser/registry unit).
+  - `./gradlew build` passed (2026-03-06, parser/registry unit).
 
 ## Important notes
 - Current compatibility classes are intentionally minimal to unblock module-level compilation.
@@ -57,7 +66,7 @@ Last updated: 2026-03-06
 
 ## Immediate next milestones
 1. Second-pass `ch.njol.skript.lang` port:
-   - `SkriptParser`를 점진적으로 실제 파서 로직으로 대체
+   - `SkriptParser`를 pattern compiler/token parser 수준으로 고도화 (현재는 light regex bridge)
    - `ScriptLoader.loadItems(...)`를 실제 라인/노드 파싱 로직으로 확장 (현재는 minimal dispatch)
    - `ReturnHandler` stack과 section-trigger 실행 semantics를 upstream 수준으로 보강
 2. Wire Fabric/Stimuli runtime to `ch.njol.skript.lang.SkriptEvent` trigger execution path.

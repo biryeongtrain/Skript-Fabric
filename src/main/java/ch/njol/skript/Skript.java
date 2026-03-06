@@ -1,11 +1,18 @@
 package ch.njol.skript;
 
+import ch.njol.skript.lang.Condition;
+import ch.njol.skript.lang.Effect;
+import ch.njol.skript.lang.Section;
+import ch.njol.skript.lang.SkriptEvent;
+import ch.njol.skript.lang.Statement;
 import java.lang.reflect.Constructor;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.skriptlang.skript.lang.experiment.ExperimentRegistry;
+import org.skriptlang.skript.registration.SyntaxInfo;
+import org.skriptlang.skript.registration.SyntaxRegistry;
 import org.skriptlang.skript.registration.SyntaxRegistryService;
 
 public class Skript implements SkriptAddon {
@@ -61,6 +68,43 @@ public class Skript implements SkriptAddon {
 
     public static ExperimentRegistry experiments() {
         return INSTANCE.experimentRegistry;
+    }
+
+    public static <E extends Statement> void registerStatement(Class<E> statementClass, String... patterns) {
+        instance().syntaxRegistry().register(SyntaxRegistry.STATEMENT, statementClass, patterns);
+    }
+
+    public static <E extends Condition> void registerCondition(Class<E> conditionClass, String... patterns) {
+        instance().syntaxRegistry().register(SyntaxRegistry.CONDITION, conditionClass, patterns);
+    }
+
+    public static <E extends Effect> void registerEffect(Class<E> effectClass, String... patterns) {
+        instance().syntaxRegistry().register(SyntaxRegistry.EFFECT, effectClass, patterns);
+    }
+
+    public static <E extends Section> void registerSection(Class<E> sectionClass, String... patterns) {
+        instance().syntaxRegistry().register(SyntaxRegistry.SECTION, sectionClass, patterns);
+    }
+
+    public static <E extends org.skriptlang.skript.lang.structure.Structure> void registerStructure(
+            Class<E> structureClass,
+            SyntaxInfo.Structure.NodeType nodeType,
+            String... patterns
+    ) {
+        instance().syntaxRegistry().registerStructure(structureClass, nodeType, null, patterns);
+    }
+
+    public static <E extends SkriptEvent> void registerEvent(Class<E> eventClass, String... patterns) {
+        instance().syntaxRegistry().register(
+                SyntaxRegistry.EVENT,
+                new SyntaxInfo.Structure<>(
+                        eventClass,
+                        patterns,
+                        eventClass.getName(),
+                        null,
+                        SyntaxInfo.Structure.NodeType.SECTION
+                )
+        );
     }
 
     public SyntaxRegistryService syntaxRegistry() {

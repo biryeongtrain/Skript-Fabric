@@ -77,8 +77,8 @@ public abstract class EffectSection extends Section {
 
         try {
             return sectionContext.modify(sectionNode, triggerItems, () -> {
-                List<SyntaxInfo.Structure<?>> effectSectionInfos = new ArrayList<>();
-                for (SyntaxInfo.Structure<?> info : Skript.instance().syntaxRegistry().syntaxes(SyntaxRegistry.SECTION)) {
+                List<SyntaxInfo<?>> effectSectionInfos = new ArrayList<>();
+                for (SyntaxInfo<?> info : Skript.instance().syntaxRegistry().syntaxes(SyntaxRegistry.SECTION)) {
                     if (EffectSection.class.isAssignableFrom(info.type())) {
                         effectSectionInfos.add(info);
                     }
