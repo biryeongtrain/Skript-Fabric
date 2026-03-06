@@ -33,6 +33,7 @@ class SkriptParserRegistryTest {
         FunctionRegistry.getRegistry().clear();
         Functions.clear();
         TestEffect.initCalls = 0;
+        TypedArgsEffect.lastExpressions = null;
         TestStructure.initCalls = 0;
         TestEvent.initCalls = 0;
         NodeAwareEffect.lastNodeKey = null;
@@ -54,6 +55,20 @@ class SkriptParserRegistryTest {
     void nonMatchingEffectReturnsNull() {
         Skript.registerEffect(TestEffect.class, "ping");
         assertNull(Statement.parse("pong", null));
+    }
+
+    @Test
+    void effectPatternParsesTypedPlaceholderExpressions() {
+        Skript.registerEffect(TypedArgsEffect.class, "typed %integer% and %string%");
+
+        Statement parsed = Statement.parse("typed 5 and hello", "failed");
+
+        assertNotNull(parsed);
+        assertInstanceOf(TypedArgsEffect.class, parsed);
+        assertNotNull(TypedArgsEffect.lastExpressions);
+        assertEquals(2, TypedArgsEffect.lastExpressions.length);
+        assertEquals(5, TypedArgsEffect.lastExpressions[0].getSingle(org.skriptlang.skript.lang.event.SkriptEvent.EMPTY));
+        assertEquals("hello", TypedArgsEffect.lastExpressions[1].getSingle(org.skriptlang.skript.lang.event.SkriptEvent.EMPTY));
     }
 
     @Test
@@ -157,6 +172,26 @@ class SkriptParserRegistryTest {
         @Override
         public String toString(@Nullable org.skriptlang.skript.lang.event.SkriptEvent event, boolean debug) {
             return "test effect";
+        }
+    }
+
+    public static class TypedArgsEffect extends Effect {
+
+        static @Nullable Expression<?>[] lastExpressions;
+
+        @Override
+        public boolean init(Expression<?>[] expressions, int matchedPattern, ch.njol.util.Kleenean isDelayed, ParseResult parseResult) {
+            lastExpressions = expressions;
+            return true;
+        }
+
+        @Override
+        protected void execute(org.skriptlang.skript.lang.event.SkriptEvent event) {
+        }
+
+        @Override
+        public String toString(@Nullable org.skriptlang.skript.lang.event.SkriptEvent event, boolean debug) {
+            return "typed args effect";
         }
     }
 

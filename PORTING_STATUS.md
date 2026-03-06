@@ -190,6 +190,13 @@ Last updated: 2026-03-06
   - fixed `EffFunctionCall.parse(...)` so unregistered names no longer shadow normal effect parsing
   - Added tests:
     - `ch.njol.skript.lang.SkriptParserRegistryTest`
+- Added first-pass typed placeholder parsing in `SkriptParser`:
+  - `%type%` segments are now captured and converted into `Expression<?>[]` passed to `init(...)`
+  - `ParseResult` now exposes the parsed expressions array for compatibility
+  - added minimal `parseExpression(...)` support for typed literals and function-call expressions
+  - kept legacy `Object.class` input-source parsing conservative to avoid regressing `InputSource` compatibility behavior
+  - Added tests:
+    - `ch.njol.skript.lang.SkriptParserRegistryTest`
 - Main sources now compile successfully.
 - Legacy tests tied to removed `org.skriptlang.skript.core.*` were removed.
 - New language-focused test added:
@@ -242,6 +249,9 @@ Last updated: 2026-03-06
   - `./gradlew test --tests ch.njol.skript.lang.SkriptParserRegistryTest` passed (2026-03-06, statement parser flow unit).
   - `./gradlew test` passed (2026-03-06, statement parser flow unit).
   - `./gradlew build` passed (2026-03-06, statement parser flow unit).
+  - `./gradlew test --tests ch.njol.skript.lang.SkriptParserRegistryTest` passed (2026-03-06, typed placeholder parser unit).
+  - `./gradlew test` passed (2026-03-06, typed placeholder parser unit).
+  - `./gradlew build` passed (2026-03-06, typed placeholder parser unit).
 
 ## Important notes
 - Current compatibility classes are intentionally minimal to unblock module-level compilation.
@@ -250,7 +260,7 @@ Last updated: 2026-03-06
 
 ## Immediate next milestones
 1. Second-pass `ch.njol.skript.lang` port:
-   - `SkriptParser`를 pattern compiler/token parser 수준으로 고도화 (현재는 light regex bridge)
+   - `SkriptParser`를 pattern compiler/token parser 수준으로 고도화 (현재는 typed placeholder support added, but still light regex bridge)
    - `ScriptLoader.loadItems(...)`를 실제 라인/노드 파싱 로직으로 확장 (현재는 minimal dispatch + node context + next chain, statement ordering only partially aligned)
    - `ReturnHandler` stack과 section-trigger 실행 semantics를 upstream 수준으로 보강
    - remaining `ch.njol.skript.lang.util` parity files (`package-info`)

@@ -1,12 +1,19 @@
 package ch.njol.skript.lang;
 
 import ch.njol.skript.Skript;
+import ch.njol.skript.lang.function.ExprFunctionCall;
 import ch.njol.skript.lang.function.FunctionReference;
 import ch.njol.skript.lang.parser.ParseStackOverflowException;
 import ch.njol.skript.lang.parser.ParserInstance;
 import ch.njol.skript.lang.parser.ParsingStack;
+import ch.njol.skript.lang.util.SimpleLiteral;
+import ch.njol.skript.registrations.Classes;
 import ch.njol.util.Kleenean;
+import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.List;
+import java.util.Locale;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jetbrains.annotations.Nullable;
 import org.skriptlang.skript.registration.SyntaxInfo;
@@ -29,6 +36,7 @@ public class SkriptParser {
 
     public static class ParseResult {
         public String expr = "";
+        public Expression<?>[] exprs = new Expression<?>[0];
     }
 
     public static class ExprInfo {
@@ -50,16 +58,43 @@ public class SkriptParser {
 
     @SuppressWarnings("unchecked")
     public <T> @Nullable Expression<? extends T> parseExpression(Class<? extends T>[] returnTypes) {
+        String expression = input == null ? "" : input.trim();
+        if (expression.isEmpty() || returnTypes == null || returnTypes.length == 0) {
+            return null;
+        }
+        if ((flags & PARSE_EXPRESSIONS) != 0) {
+            FunctionReference<? extends T> reference = parseFunctionReference(returnTypes);
+            if (reference != null && reference.validateFunction(true)) {
+                return new ExprFunctionCall<>(reference, returnTypes);
+            }
+        }
+        if ((flags & PARSE_LITERALS) != 0) {
+            Literal<? extends T> literal = new UnparsedLiteral(expression).getConvertedExpression(context, returnTypes);
+            if (literal != null) {
+                return literal;
+            }
+            if (!containsOnlyObject(returnTypes)) {
+                Object fallback = parseUntypedLiteral(expression, returnTypes);
+                if (fallback != null) {
+                    return (Expression<? extends T>) new SimpleLiteral<>(fallback, false);
+                }
+            }
+        }
         return null;
     }
 
     public @Nullable FunctionReference<?> parseFunctionReference() {
+        return parseFunctionReference(null);
+    }
+
+    @SuppressWarnings("unchecked")
+    private <T> @Nullable FunctionReference<? extends T> parseFunctionReference(@Nullable Class<? extends T>[] returnTypes) {
         String script = null;
         var currentScript = ch.njol.skript.lang.parser.ParserInstance.get().getCurrentScript();
         if (currentScript != null && currentScript.getConfig() != null) {
             script = currentScript.getConfig().getFileName();
         }
-        return FunctionReference.parse(input, script, null);
+        return (FunctionReference<? extends T>) FunctionReference.parse(input, script, returnTypes);
     }
 
     @SuppressWarnings("unchecked")
@@ -77,11 +112,11 @@ public class SkriptParser {
             for (int matchedPattern = 0; patterns != null && matchedPattern < patterns.length; matchedPattern++) {
                 ParsingStack.Element stackElement = new ParsingStack.Element(legacySyntaxInfo(info), matchedPattern);
                 E element = null;
-                boolean matched = false;
+                PatternMatch matched = null;
                 try {
                     parsingStack.push(stackElement);
-                    matched = matches(input, patterns[matchedPattern]);
-                    if (matched) {
+                    matched = match(input, patterns[matchedPattern], context, PARSE_LITERALS);
+                    if (matched != null) {
                         element = instantiate(info.getElementClass());
                     }
                 } catch (StackOverflowError error) {
@@ -91,13 +126,14 @@ public class SkriptParser {
                     assert popped.syntaxElementInfo().type() == stackElement.syntaxElementInfo().type()
                             && popped.patternIndex() == stackElement.patternIndex();
                 }
-                if (!matched || element == null) {
+                if (matched == null || element == null) {
                     continue;
                 }
                 ParseResult parseResult = new ParseResult();
                 parseResult.expr = input;
+                parseResult.exprs = matched.expressions();
                 try {
-                    if (element.init(new Expression<?>[0], matchedPattern, Kleenean.FALSE, parseResult)) {
+                    if (element.init(matched.expressions(), matchedPattern, Kleenean.FALSE, parseResult)) {
                         return element;
                     }
                 } catch (StackOverflowError error) {
@@ -126,11 +162,11 @@ public class SkriptParser {
             for (int matchedPattern = 0; patterns != null && matchedPattern < patterns.length; matchedPattern++) {
                 ParsingStack.Element stackElement = new ParsingStack.Element(rawSyntaxInfo(info), matchedPattern);
                 E element = null;
-                boolean matched = false;
+                PatternMatch matched = null;
                 try {
                     parsingStack.push(stackElement);
-                    matched = matches(input, patterns[matchedPattern]);
-                    if (matched) {
+                    matched = match(input, patterns[matchedPattern], context, ALL_FLAGS);
+                    if (matched != null) {
                         element = instantiate(info.type());
                     }
                 } catch (StackOverflowError error) {
@@ -140,13 +176,14 @@ public class SkriptParser {
                     assert popped.syntaxElementInfo().type() == stackElement.syntaxElementInfo().type()
                             && popped.patternIndex() == stackElement.patternIndex();
                 }
-                if (!matched || element == null) {
+                if (matched == null || element == null) {
                     continue;
                 }
                 ParseResult parseResult = new ParseResult();
                 parseResult.expr = input;
+                parseResult.exprs = matched.expressions();
                 try {
-                    if (element.init(new Expression<?>[0], matchedPattern, Kleenean.FALSE, parseResult)) {
+                    if (element.init(matched.expressions(), matchedPattern, Kleenean.FALSE, parseResult)) {
                         return element;
                     }
                 } catch (StackOverflowError error) {
@@ -184,48 +221,63 @@ public class SkriptParser {
         }
     }
 
-    private static int matchPattern(String expr, String[] patterns) {
-        if (patterns == null || patterns.length == 0) {
-            return 0;
-        }
-        for (int i = 0; i < patterns.length; i++) {
-            if (matches(expr, patterns[i])) {
-                return i;
-            }
-        }
-        return -1;
+    private record Placeholder(Class<?>[] returnTypes) {
     }
 
-    private static boolean matches(String expr, String pattern) {
+    private record CompiledPattern(String regex, Placeholder[] placeholders) {
+    }
+
+    private record PatternMatch(Expression<?>[] expressions) {
+    }
+
+    private static @Nullable PatternMatch match(String expr, String pattern, ParseContext context, int flags) {
         if (pattern == null || pattern.isBlank()) {
-            return false;
+            return null;
         }
-        String regex = compilePattern(pattern);
-        if (regex.isEmpty()) {
-            return false;
+        CompiledPattern compiled = compilePattern(pattern);
+        if (compiled == null || compiled.regex().isEmpty()) {
+            return null;
         }
-        return Pattern.compile("^" + regex + "$", Pattern.CASE_INSENSITIVE)
-                .matcher(normalizeWhitespace(expr))
-                .matches();
+        Matcher matcher = Pattern.compile("^" + compiled.regex() + "$", Pattern.CASE_INSENSITIVE)
+                .matcher(normalizeWhitespace(expr));
+        if (!matcher.matches()) {
+            return null;
+        }
+        Placeholder[] placeholders = compiled.placeholders();
+        Expression<?>[] expressions = new Expression<?>[placeholders.length];
+        for (int i = 0; i < placeholders.length; i++) {
+            String captured = matcher.group(i + 1);
+            if (captured == null) {
+                return null;
+            }
+            @SuppressWarnings("unchecked")
+            Expression<?> parsed = new SkriptParser(captured.trim(), flags, context)
+                    .parseExpression((Class<? extends Object>[]) placeholders[i].returnTypes());
+            if (parsed == null) {
+                return null;
+            }
+            expressions[i] = parsed;
+        }
+        return new PatternMatch(expressions);
     }
 
-    private static String compilePattern(String pattern) {
+    private static @Nullable CompiledPattern compilePattern(String pattern) {
         String normalizedPattern = normalizePattern(pattern);
         StringBuilder regex = new StringBuilder();
+        List<Placeholder> placeholders = new ArrayList<>();
 
-        boolean inExpression = false;
         int optionalDepth = 0;
         for (int i = 0; i < normalizedPattern.length(); i++) {
             char ch = normalizedPattern.charAt(i);
-            if (inExpression) {
-                if (ch == '%') {
-                    regex.append("(.+?)");
-                    inExpression = false;
-                }
-                continue;
-            }
             if (ch == '%') {
-                inExpression = true;
+                int end = normalizedPattern.indexOf('%', i + 1);
+                if (end < 0) {
+                    return null;
+                }
+                String placeholder = normalizedPattern.substring(i + 1, end).trim();
+                regex.append("(.+?)");
+                placeholders.add(new Placeholder(resolvePlaceholderTypes(placeholder)));
+                i = end;
                 continue;
             }
             if (Character.isWhitespace(ch)) {
@@ -256,10 +308,7 @@ public class SkriptParser {
         while (optionalDepth-- > 0) {
             regex.append(")?");
         }
-        if (inExpression) {
-            return "";
-        }
-        return regex.toString();
+        return new CompiledPattern(regex.toString(), placeholders.toArray(Placeholder[]::new));
     }
 
     private static String normalizePattern(String pattern) {
@@ -275,5 +324,78 @@ public class SkriptParser {
             return "";
         }
         return value.trim().replaceAll("\\s+", " ");
+    }
+
+    private static Class<?>[] resolvePlaceholderTypes(String placeholder) {
+        if (placeholder == null || placeholder.isBlank()) {
+            return new Class[]{Object.class};
+        }
+        String raw = placeholder.strip().toLowerCase(Locale.ENGLISH);
+        raw = raw.replace("-", "").replace("*", "").replace("~", "");
+        String[] parts = raw.split("/");
+        List<Class<?>> resolved = new ArrayList<>(parts.length);
+        for (String part : parts) {
+            String typeName = part.trim();
+            if (typeName.endsWith("s") && typeName.length() > 1) {
+                typeName = typeName.substring(0, typeName.length() - 1);
+            }
+            Class<?> type = switch (typeName) {
+                case "string", "text" -> String.class;
+                case "integer", "int", "number" -> Integer.class;
+                case "decimal", "double" -> Double.class;
+                case "boolean", "bool" -> Boolean.class;
+                case "object", "value", "any", "expression" -> Object.class;
+                default -> Object.class;
+            };
+            resolved.add(type);
+        }
+        return resolved.toArray(Class[]::new);
+    }
+
+    private static @Nullable Object parseUntypedLiteral(String expression, Class<?>[] returnTypes) {
+        for (Class<?> returnType : returnTypes) {
+            Object parsed = parseLiteralForType(expression, returnType);
+            if (parsed != null) {
+                return parsed;
+            }
+        }
+        return null;
+    }
+
+    private static @Nullable Object parseLiteralForType(String expression, Class<?> returnType) {
+        if (returnType == Object.class) {
+            Object parsed = parseLiteralForType(expression, Integer.class);
+            if (parsed != null) {
+                return parsed;
+            }
+            parsed = parseLiteralForType(expression, Double.class);
+            if (parsed != null) {
+                return parsed;
+            }
+            parsed = parseLiteralForType(expression, Boolean.class);
+            if (parsed != null) {
+                return parsed;
+            }
+            return parseLiteralForType(expression, String.class);
+        }
+        if (returnType == String.class) {
+            if (expression.length() >= 2 && expression.startsWith("\"") && expression.endsWith("\"")) {
+                return expression.substring(1, expression.length() - 1);
+            }
+            return expression;
+        }
+        return Classes.parse(expression, returnType, ParseContext.DEFAULT);
+    }
+
+    private static boolean containsOnlyObject(Class<?>[] returnTypes) {
+        if (returnTypes.length == 0) {
+            return false;
+        }
+        for (Class<?> returnType : returnTypes) {
+            if (returnType != Object.class) {
+                return false;
+            }
+        }
+        return true;
     }
 }
