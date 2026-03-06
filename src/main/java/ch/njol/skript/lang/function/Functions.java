@@ -131,6 +131,8 @@ public abstract class Functions {
     public static void clear() {
         namespaces.clear();
         globalFunctions.clear();
+        javaNamespace.signatures.clear();
+        javaNamespace.functions.clear();
         FunctionRegistry.getRegistry().clear();
         namespaces.put(new Namespace.Key(Namespace.Origin.JAVA, "unknown"), javaNamespace);
     }

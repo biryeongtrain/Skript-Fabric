@@ -1,6 +1,7 @@
 package ch.njol.skript.lang;
 
 import ch.njol.skript.Skript;
+import ch.njol.skript.lang.function.FunctionReference;
 import ch.njol.util.Kleenean;
 import java.util.Iterator;
 import java.util.regex.Pattern;
@@ -47,6 +48,15 @@ public class SkriptParser {
     @SuppressWarnings("unchecked")
     public <T> @Nullable Expression<? extends T> parseExpression(Class<? extends T>[] returnTypes) {
         return null;
+    }
+
+    public @Nullable FunctionReference<?> parseFunctionReference() {
+        String script = null;
+        var currentScript = ch.njol.skript.lang.parser.ParserInstance.get().getCurrentScript();
+        if (currentScript != null && currentScript.getConfig() != null) {
+            script = currentScript.getConfig().getFileName();
+        }
+        return FunctionReference.parse(input, script, null);
     }
 
     @SuppressWarnings("unchecked")
