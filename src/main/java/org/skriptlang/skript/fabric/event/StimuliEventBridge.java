@@ -13,7 +13,6 @@ import xyz.nucleoid.stimuli.event.player.PlayerDeathEvent;
 
 public final class StimuliEventBridge {
 
-    private final SkriptEventDispatcher dispatcher;
     private final AtomicBoolean registered = new AtomicBoolean(false);
 
     private final BlockBreakEvent blockBreakListener;
@@ -33,8 +32,6 @@ public final class StimuliEventBridge {
     private final PlayerDeathEvent playerDeathListener;
 
     public StimuliEventBridge(SkriptEventDispatcher dispatcher) {
-        this.dispatcher = dispatcher;
-
         this.blockBreakListener = (player, world, pos) ->
                 dispatcher.onBlockBreak(player, world, pos).toStimuliEventResult();
 

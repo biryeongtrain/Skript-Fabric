@@ -16,6 +16,10 @@ Last updated: 2026-03-06
 - Fabric template project initialized with Loom and official Mojang mappings.
 - Added Stimuli dependency and metadata dependency:
   - `xyz.nucleoid:stimuli:0.5.2+1.21.8`
+- Added platform-independent core runtime boundary under `org.skriptlang.skript.core.*`:
+  - `core.event` (`CoreEvent`, `CoreEventType`, `CoreEventResult`)
+  - `core.trigger` (`CoreTrigger`, `CoreTriggerRegistry`)
+  - `core.runtime` (`SkriptCoreRuntime`)
 - Refactored package layout to upstream-aligned namespace:
   - `org.skriptlang.skript.fabric` (entrypoint)
   - `org.skriptlang.skript.fabric.bootstrap`
@@ -38,6 +42,8 @@ Last updated: 2026-03-06
   - `PlayerChatEvent`
   - `PlayerDamageEvent`
   - `PlayerDeathEvent`
+- Dispatcher now maps Stimuli events to core runtime dispatch with typed Fabric payload records.
+- Added initial unit tests for core trigger dispatch ordering and pass-through behavior.
 
 ## Why this shape first
 - Preserves a clean seam between:
@@ -46,12 +52,11 @@ Last updated: 2026-03-06
 - Allows incremental implementation of Skript semantics without rewriting event registration repeatedly.
 
 ## Immediate next milestones
-1. Introduce platform-independent core module/package boundary and move parser/variables runtime shell there.
-2. Implement `SkriptEventDispatcher` mapping to real trigger lookup and execution.
-3. Start with MVP syntax parity:
+1. Add script loading/parsing shell on top of `SkriptCoreRuntime` (initial minimal `.sk` support).
+2. Start with MVP syntax parity:
    - core events: join/quit (non-Stimuli fallback if needed), block break/place/use, command/chat, death/damage
    - core effects: message/broadcast, variable set/delete, cancel event
-4. Add Fabric GameTest-based integration tests for the implemented events/effects.
+3. Add Fabric GameTest-based integration tests for the implemented events/effects.
 
 ## Notes for next session
 - Upstream Skript reference repo: `https://github.com/SkriptLang/Skript`.
@@ -61,3 +66,5 @@ Last updated: 2026-03-06
 - Session persistence rules are now codified in:
   - `AGENTS.md`
   - `RULES.md`
+- Latest verification:
+  - `./gradlew build` (passed, includes JUnit tests)
