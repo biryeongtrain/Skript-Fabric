@@ -4,6 +4,7 @@ import ch.njol.skript.config.Node;
 import ch.njol.skript.config.SectionNode;
 import ch.njol.skript.lang.Statement;
 import ch.njol.skript.lang.TriggerItem;
+import ch.njol.skript.lang.parser.ParserInstance;
 import java.util.ArrayList;
 import java.util.List;
 import org.jetbrains.annotations.Nullable;
@@ -19,11 +20,23 @@ public final class ScriptLoader {
 
     public static List<TriggerItem> loadItems(SectionNode node) {
         List<TriggerItem> items = new ArrayList<>();
-        for (Node child : node) {
-            Statement statement = parseStatement(child, items);
-            if (statement != null) {
-                items.add(statement);
+        ParserInstance parser = ParserInstance.get();
+        Node previousNode = parser.getNode();
+        TriggerItem previousItem = null;
+        try {
+            for (Node child : node) {
+                parser.setNode(child);
+                Statement statement = parseStatement(child, items);
+                if (statement != null) {
+                    if (previousItem != null) {
+                        previousItem.setNext(statement);
+                    }
+                    items.add(statement);
+                    previousItem = statement;
+                }
             }
+        } finally {
+            parser.setNode(previousNode);
         }
         return items;
     }

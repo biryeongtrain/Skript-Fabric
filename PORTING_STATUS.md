@@ -51,6 +51,11 @@ Last updated: 2026-03-06
   - Fixed modern-to-legacy structure info bridging in `Structure.parse(...)` and `SkriptEvent.parse(...)`
   - Added regression tests:
     - `ch.njol.skript.lang.SkriptParserRegistryTest`
+- Improved trigger item loading semantics in `ScriptLoader`:
+  - Loads each child node with correct `ParserInstance.node` context
+  - Restores parser node after load
+  - Links loaded items via `TriggerItem#setNext(...)` in parse order
+  - Added regression tests for item chaining and parser-node context restoration
 - Main sources now compile successfully.
 - Legacy tests tied to removed `org.skriptlang.skript.core.*` were removed.
 - New language-focused test added:
@@ -67,7 +72,7 @@ Last updated: 2026-03-06
 ## Immediate next milestones
 1. Second-pass `ch.njol.skript.lang` port:
    - `SkriptParser`를 pattern compiler/token parser 수준으로 고도화 (현재는 light regex bridge)
-   - `ScriptLoader.loadItems(...)`를 실제 라인/노드 파싱 로직으로 확장 (현재는 minimal dispatch)
+   - `ScriptLoader.loadItems(...)`를 실제 라인/노드 파싱 로직으로 확장 (현재는 minimal dispatch + node context + next chain)
    - `ReturnHandler` stack과 section-trigger 실행 semantics를 upstream 수준으로 보강
 2. Wire Fabric/Stimuli runtime to `ch.njol.skript.lang.SkriptEvent` trigger execution path.
 3. Add regression tests for converted expressions, in-place changes, and event loading/dispatch behavior.

@@ -5,10 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import ch.njol.skript.ScriptLoader;
 import ch.njol.skript.Skript;
 import ch.njol.skript.config.SectionNode;
 import ch.njol.skript.config.SimpleNode;
 import ch.njol.skript.lang.SkriptParser.ParseResult;
+import ch.njol.skript.lang.parser.ParserInstance;
+import java.util.List;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -23,6 +26,7 @@ class SkriptParserRegistryTest {
         TestEffect.initCalls = 0;
         TestStructure.initCalls = 0;
         TestEvent.initCalls = 0;
+        NodeAwareEffect.lastNodeKey = null;
     }
 
     @Test
@@ -71,6 +75,39 @@ class SkriptParserRegistryTest {
         assertNotNull(parsed);
         assertInstanceOf(TestEvent.class, parsed);
         assertEquals(1, TestEvent.initCalls);
+    }
+
+    @Test
+    void scriptLoaderChainsLoadedItemsInOrder() {
+        Skript.registerEffect(TestEffect.class, "ping");
+        Skript.registerEffect(SecondEffect.class, "pong");
+
+        SectionNode root = new SectionNode("root");
+        root.add(new SimpleNode("ping"));
+        root.add(new SimpleNode("pong"));
+
+        List<TriggerItem> items = ScriptLoader.loadItems(root);
+
+        assertEquals(2, items.size());
+        assertInstanceOf(TestEffect.class, items.get(0));
+        assertInstanceOf(SecondEffect.class, items.get(1));
+        assertEquals(items.get(1), items.get(0).getNext());
+    }
+
+    @Test
+    void scriptLoaderSetsAndRestoresParserNodeContext() {
+        Skript.registerEffect(NodeAwareEffect.class, "node aware");
+
+        ParserInstance parser = ParserInstance.get();
+        SimpleNode sentinel = new SimpleNode("sentinel");
+        parser.setNode(sentinel);
+
+        SectionNode root = new SectionNode("root");
+        root.add(new SimpleNode("node aware"));
+        ScriptLoader.loadItems(root);
+
+        assertEquals("node aware", NodeAwareEffect.lastNodeKey);
+        assertEquals(sentinel, parser.getNode());
     }
 
     public static class TestEffect extends Effect {
@@ -137,6 +174,39 @@ class SkriptParserRegistryTest {
         @Override
         public String toString(@Nullable org.skriptlang.skript.lang.event.SkriptEvent event, boolean debug) {
             return "test event";
+        }
+    }
+
+    public static class SecondEffect extends Effect {
+
+        @Override
+        protected void execute(org.skriptlang.skript.lang.event.SkriptEvent event) {
+        }
+
+        @Override
+        public String toString(@Nullable org.skriptlang.skript.lang.event.SkriptEvent event, boolean debug) {
+            return "second effect";
+        }
+    }
+
+    public static class NodeAwareEffect extends Effect {
+
+        static @Nullable String lastNodeKey;
+
+        @Override
+        public boolean init(Expression<?>[] expressions, int matchedPattern, ch.njol.util.Kleenean isDelayed, ParseResult parseResult) {
+            var node = getParser().getNode();
+            lastNodeKey = node != null ? node.getKey() : null;
+            return true;
+        }
+
+        @Override
+        protected void execute(org.skriptlang.skript.lang.event.SkriptEvent event) {
+        }
+
+        @Override
+        public String toString(@Nullable org.skriptlang.skript.lang.event.SkriptEvent event, boolean debug) {
+            return "node aware effect";
         }
     }
 }
