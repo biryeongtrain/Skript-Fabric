@@ -1,25 +1,39 @@
 package ch.njol.skript.lang;
 
 import java.util.List;
+import org.jetbrains.annotations.Nullable;
 import org.skriptlang.skript.lang.script.Script;
 
-public class Trigger {
+public class Trigger extends TriggerSection {
 
-    private final Script script;
+    private final @Nullable Script script;
     private final String name;
-    private final Object event;
-    private final List<Object> items;
+    private final ch.njol.skript.lang.SkriptEvent event;
     private int lineNumber = -1;
     private String debugLabel = "unknown trigger";
 
-    public Trigger(Script script, String name, Object event, List<Object> items) {
+    public Trigger(@Nullable Script script, String name, ch.njol.skript.lang.SkriptEvent event, List<TriggerItem> items) {
+        super(items);
         this.script = script;
         this.name = name;
         this.event = event;
-        this.items = items;
     }
 
-    public Script getScript() {
+    public boolean execute(org.skriptlang.skript.lang.event.SkriptEvent eventContext) {
+        return TriggerItem.walk(this, eventContext);
+    }
+
+    @Override
+    protected @Nullable TriggerItem walk(org.skriptlang.skript.lang.event.SkriptEvent eventContext) {
+        return walk(eventContext, true);
+    }
+
+    @Override
+    public String toString(@Nullable org.skriptlang.skript.lang.event.SkriptEvent eventContext, boolean debug) {
+        return name + " (" + this.event.toString(eventContext, debug) + ")";
+    }
+
+    public @Nullable Script getScript() {
         return script;
     }
 
@@ -27,12 +41,8 @@ public class Trigger {
         return name;
     }
 
-    public Object getEvent() {
+    public ch.njol.skript.lang.SkriptEvent getEvent() {
         return event;
-    }
-
-    public List<Object> getItems() {
-        return items;
     }
 
     public void setLineNumber(int lineNumber) {

@@ -1,6 +1,9 @@
 package ch.njol.skript.lang.parser;
 
 import ch.njol.skript.config.Node;
+import ch.njol.skript.lang.TriggerSection;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
@@ -30,6 +33,7 @@ public final class ParserInstance {
     private @Nullable Node node;
     private @Nullable String currentEventName;
     private Class<?>[] currentEventClasses = new Class<?>[0];
+    private List<TriggerSection> currentSections = new ArrayList<>();
 
     public static ParserInstance get() {
         return LOCAL.get();
@@ -101,5 +105,13 @@ public final class ParserInstance {
 
     public @Nullable String getCurrentEventName() {
         return currentEventName;
+    }
+
+    public void setCurrentSections(List<TriggerSection> currentSections) {
+        this.currentSections = currentSections == null ? new ArrayList<>() : currentSections;
+    }
+
+    public List<TriggerSection> getCurrentSections() {
+        return currentSections;
     }
 }

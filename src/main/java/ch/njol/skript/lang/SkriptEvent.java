@@ -70,7 +70,7 @@ public abstract class SkriptEvent extends Structure {
         try {
             getParser().setCurrentEvent(eventName().toLowerCase(Locale.ENGLISH), getEventClasses());
 
-            List<Object> items = ScriptLoader.loadItems(source);
+            List<TriggerItem> items = ScriptLoader.loadItems(source);
             Script script = getParser().getCurrentScript();
 
             trigger = new Trigger(script, expr, this, items);

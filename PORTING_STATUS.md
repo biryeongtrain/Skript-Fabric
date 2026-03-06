@@ -31,12 +31,19 @@ Last updated: 2026-03-06
   - Added `SkriptEvent` + `SkriptEventInfo` compatibility layer
   - Added `Statement` + `TriggerItem` minimal execution chain scaffolding
   - Added parser/runtime support APIs used by the above (`ParserInstance` current-event context, `Trigger` debug metadata, `SyntaxRegistry.EVENT`)
+- Added second-pass execution-chain alignment work in `ch.njol.skript.lang`:
+  - Added `ExecutionIntent`, `TriggerSection`, and `Effect` types (upstream-compatible class boundaries)
+  - Updated `Trigger` to use legacy `ch.njol.skript.lang.SkriptEvent` as trigger owner/event descriptor
+  - Updated `Condition` to extend `Statement` and execute via `run(...) -> check(...)`
+  - Added parser section-stack compatibility in `ParserInstance` (`getCurrentSections`/`setCurrentSections`)
+  - Reworked `ScriptLoader.loadItems(...)` to produce `List<TriggerItem>` through `Statement.parse(...)`
+  - Ported `SimpleEvent` to a real `SkriptEvent` subclass
 - Main sources now compile successfully.
 - Legacy tests tied to removed `org.skriptlang.skript.core.*` were removed.
 - New language-focused test added:
   - `org.skriptlang.skript.lang.experiment.ExperimentDataTest`
 - Latest verification:
-  - `./gradlew build` passed.
+  - `./gradlew build` passed (2026-03-06, after execution-chain refactor unit).
 
 ## Important notes
 - Current compatibility classes are intentionally minimal to unblock module-level compilation.
@@ -45,7 +52,7 @@ Last updated: 2026-03-06
 
 ## Immediate next milestones
 1. Second-pass `ch.njol.skript.lang` port:
-   - `Section`/`TriggerSection`/`Effect`/`Condition` 실행 흐름 실구현
+   - `Section`/`EffectSection`/`EffectSectionEffect` 및 section-claim 컨텍스트 실구현
    - `SkriptParser`를 점진적으로 실제 파서 로직으로 대체
 2. Wire Fabric/Stimuli runtime to `ch.njol.skript.lang.SkriptEvent` trigger execution path.
 3. Add regression tests for converted expressions, in-place changes, and event loading/dispatch behavior.
