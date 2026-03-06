@@ -1,0 +1,55 @@
+# Skript-Fabric Porting Status
+
+Last updated: 2026-03-06
+
+## Goal
+- Port `Skript` (Paper plugin) to a Fabric `1.21.8` server-side mod (Java 21, Mojang mappings).
+- Keep behavior as close as possible to upstream Skript.
+- Do not port Bukkit plugin-hook integrations (Vault/WorldGuard/etc.).
+
+## Non-negotiable constraints
+- Server-side only runtime.
+- Client-side logic must stay inactive (`isClient` guard).
+- Event integration should be based on `Stimuli` (`xyz.nucleoid:stimuli`).
+
+## Current repository state
+- Fabric template project initialized with Loom and official Mojang mappings.
+- Added Stimuli dependency and metadata dependency:
+  - `xyz.nucleoid:stimuli:0.5.2+1.21.8`
+- Added bootstrap/runtime/event bridge skeleton:
+  - `SkriptBootstrap`
+  - `SkriptRuntime`
+  - `StimuliEventBridge`
+  - `SkriptEventDispatcher`
+  - `SkriptEventResult`
+- Wired lifecycle:
+  - register runtime on `ServerLifecycleEvents.SERVER_STARTING`
+  - unregister runtime on `ServerLifecycleEvents.SERVER_STOPPED`
+- Wired initial Stimuli global listeners:
+  - `BlockBreakEvent`
+  - `BlockPlaceEvent.BEFORE / AFTER`
+  - `BlockUseEvent`
+  - `PlayerCommandEvent`
+  - `PlayerChatEvent`
+  - `PlayerDamageEvent`
+  - `PlayerDeathEvent`
+
+## Why this shape first
+- Preserves a clean seam between:
+  - platform event ingestion (`StimuliEventBridge`)
+  - future Skript trigger execution engine (`SkriptEventDispatcher`)
+- Allows incremental implementation of Skript semantics without rewriting event registration repeatedly.
+
+## Immediate next milestones
+1. Introduce platform-independent core module/package boundary and move parser/variables runtime shell there.
+2. Implement `SkriptEventDispatcher` mapping to real trigger lookup and execution.
+3. Start with MVP syntax parity:
+   - core events: join/quit (non-Stimuli fallback if needed), block break/place/use, command/chat, death/damage
+   - core effects: message/broadcast, variable set/delete, cancel event
+4. Add Fabric GameTest-based integration tests for the implemented events/effects.
+
+## Notes for next session
+- Upstream Skript reference repo: `https://github.com/SkriptLang/Skript`.
+- Stimuli Maven metadata confirms `0.5.2+1.21.8` exists and matches target MC version.
+- Keep Mojang mappings (`loom.officialMojangMappings()`), use mixins only where Fabric API/Stimuli cannot cover behavior.
+- Important mapping note: in this repo (`officialMojangMappings`), Stimuli event signatures use Mojang names (e.g. `ServerPlayer`, `InteractionResult`) instead of Yarn names.
