@@ -3,33 +3,20 @@ package org.skriptlang.skript.core.script;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
+import java.util.function.Function;
+import org.skriptlang.skript.core.event.CoreEventKey;
 import org.skriptlang.skript.core.event.CoreEventResult;
-import org.skriptlang.skript.core.event.CoreEventType;
 
 public final class MinimalScriptParser {
 
-    private static final Map<String, CoreEventType> HEADER_TO_EVENT_TYPE = Map.ofEntries(
-            Map.entry("block break", CoreEventType.BLOCK_BREAK),
-            Map.entry("break", CoreEventType.BLOCK_BREAK),
-            Map.entry("block place", CoreEventType.BLOCK_PLACE_BEFORE),
-            Map.entry("place", CoreEventType.BLOCK_PLACE_BEFORE),
-            Map.entry("block use", CoreEventType.BLOCK_USE),
-            Map.entry("use", CoreEventType.BLOCK_USE),
-            Map.entry("player command", CoreEventType.PLAYER_COMMAND),
-            Map.entry("command", CoreEventType.PLAYER_COMMAND),
-            Map.entry("player chat", CoreEventType.PLAYER_CHAT),
-            Map.entry("chat", CoreEventType.PLAYER_CHAT),
-            Map.entry("player damage", CoreEventType.PLAYER_DAMAGE),
-            Map.entry("damage", CoreEventType.PLAYER_DAMAGE),
-            Map.entry("player death", CoreEventType.PLAYER_DEATH),
-            Map.entry("death", CoreEventType.PLAYER_DEATH)
-    );
-
-    public List<ParsedScriptTrigger> parse(String scriptName, List<String> lines) {
+    public List<ParsedScriptTrigger> parse(
+            String scriptName,
+            List<String> lines,
+            Function<String, CoreEventKey> eventHeaderResolver
+    ) {
         List<ParsedScriptTrigger> triggers = new ArrayList<>();
 
-        CoreEventType currentEventType = null;
+        CoreEventKey currentEventKey = null;
         CoreEventResult currentResult = CoreEventResult.PASS;
         List<String> currentMessages = new ArrayList<>();
         int currentHeaderLine = -1;
@@ -44,29 +31,29 @@ public final class MinimalScriptParser {
             }
 
             if (!Character.isWhitespace(line.charAt(0))) {
-                if (currentEventType != null) {
+                if (currentEventKey != null) {
                     triggers.add(new ParsedScriptTrigger(
-                            currentEventType,
+                            currentEventKey,
                             currentResult,
                             List.copyOf(currentMessages),
                             scriptName,
                             currentHeaderLine
                     ));
-                    currentEventType = null;
+                    currentEventKey = null;
                     currentResult = CoreEventResult.PASS;
                     currentMessages.clear();
                     currentHeaderLine = -1;
                 }
 
-                CoreEventType eventType = parseHeader(trimmed);
-                if (eventType != null) {
-                    currentEventType = eventType;
+                CoreEventKey eventKey = parseHeader(trimmed, eventHeaderResolver);
+                if (eventKey != null) {
+                    currentEventKey = eventKey;
                     currentHeaderLine = lineNumber;
                 }
                 continue;
             }
 
-            if (currentEventType == null) {
+            if (currentEventKey == null) {
                 continue;
             }
 
@@ -82,9 +69,9 @@ public final class MinimalScriptParser {
             }
         }
 
-        if (currentEventType != null) {
+        if (currentEventKey != null) {
             triggers.add(new ParsedScriptTrigger(
-                    currentEventType,
+                    currentEventKey,
                     currentResult,
                     List.copyOf(currentMessages),
                     scriptName,
@@ -95,14 +82,14 @@ public final class MinimalScriptParser {
         return triggers;
     }
 
-    private CoreEventType parseHeader(String trimmedLine) {
+    private CoreEventKey parseHeader(String trimmedLine, Function<String, CoreEventKey> eventHeaderResolver) {
         String lowered = trimmedLine.toLowerCase(Locale.ENGLISH);
         if (!lowered.startsWith("on ") || !lowered.endsWith(":")) {
             return null;
         }
 
         String eventName = lowered.substring(3, lowered.length() - 1).trim();
-        return HEADER_TO_EVENT_TYPE.get(eventName);
+        return eventHeaderResolver.apply(eventName);
     }
 
     private CoreEventResult parseAction(String trimmedLine) {

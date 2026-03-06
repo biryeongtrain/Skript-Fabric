@@ -50,9 +50,13 @@ public final class CoreScriptLoader {
             return 0;
         }
 
-        List<ParsedScriptTrigger> triggers = parser.parse(scriptFile.getFileName().toString(), lines);
+        List<ParsedScriptTrigger> triggers = parser.parse(
+                scriptFile.getFileName().toString(),
+                lines,
+                coreRuntime::resolveEventAlias
+        );
         for (ParsedScriptTrigger trigger : triggers) {
-            coreRuntime.registerTrigger(trigger.eventType(), event -> {
+            coreRuntime.registerTrigger(trigger.eventKey(), event -> {
                 if (event.payload() instanceof CoreMessageSink messageSink) {
                     for (String message : trigger.messages()) {
                         messageSink.sendMessage(message);

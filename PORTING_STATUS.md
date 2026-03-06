@@ -17,7 +17,7 @@ Last updated: 2026-03-06
 - Added Stimuli dependency and metadata dependency:
   - `xyz.nucleoid:stimuli:0.5.2+1.21.8`
 - Added platform-independent core runtime boundary under `org.skriptlang.skript.core.*`:
-  - `core.event` (`CoreEvent`, `CoreEventType`, `CoreEventResult`)
+  - `core.event` (`CoreEvent`, `CoreEventKey`, `CoreEventRegistry`, `CoreEventResult`)
   - `core.trigger` (`CoreTrigger`, `CoreTriggerRegistry`)
   - `core.runtime` (`SkriptCoreRuntime`)
   - `core.script` (`CoreScriptLoader`, `MinimalScriptParser`, `ParsedScriptTrigger`)
@@ -44,6 +44,10 @@ Last updated: 2026-03-06
   - `PlayerDamageEvent`
   - `PlayerDeathEvent`
 - Dispatcher now maps Stimuli events to core runtime dispatch with typed Fabric payload records.
+- Replaced hard-coded event enum routing with dynamic event-key registry:
+  - Event dispatch now keyed by `CoreEventKey` string ids (e.g. `fabric:block_break`)
+  - Script parser resolves `on ...:` headers through runtime alias registry (`CoreEventRegistry`)
+  - New event aliases can be registered without editing parser enum code
 - Runtime now loads `.sk` files from `config/skript-fabric/scripts` on server start and registers parsed triggers.
 - Minimal parser currently supports `on ...:` headers for core MVP events and action lines:
   - `cancel event` -> `DENY`
@@ -71,6 +75,7 @@ Last updated: 2026-03-06
 - Stimuli Maven metadata confirms `0.5.2+1.21.8` exists and matches target MC version.
 - Keep Mojang mappings (`loom.officialMojangMappings()`), use mixins only where Fabric API/Stimuli cannot cover behavior.
 - Important mapping note: in this repo (`officialMojangMappings`), Stimuli event signatures use Mojang names (e.g. `ServerPlayer`, `InteractionResult`) instead of Yarn names.
+- Extensibility note: event matching is no longer enum-hardcoded; parser uses runtime alias resolution via `CoreEventRegistry`.
 - Session persistence rules are now codified in:
   - `AGENTS.md`
   - `RULES.md`

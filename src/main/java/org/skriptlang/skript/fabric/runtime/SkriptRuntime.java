@@ -21,8 +21,20 @@ public final class SkriptRuntime {
         this.logger = logger;
         this.coreRuntime = new SkriptCoreRuntime();
         this.scriptLoader = new CoreScriptLoader();
+        registerBuiltinEvents();
         SkriptEventDispatcher dispatcher = new SkriptEventDispatcher(coreRuntime);
         this.stimuliEventBridge = new StimuliEventBridge(dispatcher);
+    }
+
+    private void registerBuiltinEvents() {
+        coreRuntime.registerEvent(SkriptEventDispatcher.EVENT_BLOCK_BREAK, "block break", "break");
+        coreRuntime.registerEvent(SkriptEventDispatcher.EVENT_BLOCK_PLACE_BEFORE, "block place", "place");
+        coreRuntime.registerEvent(SkriptEventDispatcher.EVENT_BLOCK_PLACE_AFTER, "block place after");
+        coreRuntime.registerEvent(SkriptEventDispatcher.EVENT_BLOCK_USE, "block use", "use");
+        coreRuntime.registerEvent(SkriptEventDispatcher.EVENT_PLAYER_COMMAND, "player command", "command");
+        coreRuntime.registerEvent(SkriptEventDispatcher.EVENT_PLAYER_CHAT, "player chat", "chat");
+        coreRuntime.registerEvent(SkriptEventDispatcher.EVENT_PLAYER_DAMAGE, "player damage", "damage");
+        coreRuntime.registerEvent(SkriptEventDispatcher.EVENT_PLAYER_DEATH, "player death", "death");
     }
 
     public void start(MinecraftServer server) {

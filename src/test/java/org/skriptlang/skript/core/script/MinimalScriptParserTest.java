@@ -5,12 +5,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.skriptlang.skript.core.event.CoreEventKey;
+import org.skriptlang.skript.core.event.CoreEventRegistry;
 import org.skriptlang.skript.core.event.CoreEventResult;
-import org.skriptlang.skript.core.event.CoreEventType;
 
 class MinimalScriptParserTest {
 
     private final MinimalScriptParser parser = new MinimalScriptParser();
+    private final CoreEventRegistry eventRegistry = new CoreEventRegistry();
+
+    MinimalScriptParserTest() {
+        eventRegistry.registerEvent("fabric:block_break", "block break", "break");
+        eventRegistry.registerEvent("fabric:player_chat", "chat");
+    }
 
     @Test
     void parsesKnownEventHeaderAndCancelAction() {
@@ -19,12 +26,13 @@ class MinimalScriptParserTest {
                 List.of(
                         "on block break:",
                         "\tcancel event"
-                )
+                ),
+                eventRegistry::resolveAlias
         );
 
         assertEquals(1, triggers.size());
         ParsedScriptTrigger trigger = triggers.getFirst();
-        assertEquals(CoreEventType.BLOCK_BREAK, trigger.eventType());
+        assertEquals(new CoreEventKey("fabric:block_break"), trigger.eventKey());
         assertEquals(CoreEventResult.DENY, trigger.result());
         assertTrue(trigger.messages().isEmpty());
         assertEquals(1, trigger.lineNumber());
@@ -37,7 +45,8 @@ class MinimalScriptParserTest {
                 List.of(
                         "on some unknown event:",
                         "\tcancel event"
-                )
+                ),
+                eventRegistry::resolveAlias
         );
 
         assertTrue(triggers.isEmpty());
@@ -50,12 +59,13 @@ class MinimalScriptParserTest {
                 List.of(
                         "on chat:",
                         "\tsend \"Hello world\""
-                )
+                ),
+                eventRegistry::resolveAlias
         );
 
         assertEquals(1, triggers.size());
         ParsedScriptTrigger trigger = triggers.getFirst();
-        assertEquals(CoreEventType.PLAYER_CHAT, trigger.eventType());
+        assertEquals(new CoreEventKey("fabric:player_chat"), trigger.eventKey());
         assertEquals(CoreEventResult.PASS, trigger.result());
         assertEquals(List.of("Hello world"), trigger.messages());
     }
