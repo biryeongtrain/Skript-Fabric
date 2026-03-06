@@ -144,6 +144,13 @@ Last updated: 2026-03-06
   - Fixed `Functions.clear()` to also clear in-memory Java namespace contents
   - Added tests:
     - `ch.njol.skript.lang.function.FunctionCallCompatibilityTest`
+- Added function implementation compatibility types:
+  - Added `ch.njol.skript.lang.function.ScriptFunction`
+  - Added deprecated compatibility bases:
+    - `ch.njol.skript.lang.function.JavaFunction`
+    - `ch.njol.skript.lang.function.SimpleJavaFunction`
+  - Added tests:
+    - `ch.njol.skript.lang.function.FunctionImplementationCompatibilityTest`
 - Main sources now compile successfully.
 - Legacy tests tied to removed `org.skriptlang.skript.core.*` were removed.
 - New language-focused test added:
@@ -177,6 +184,8 @@ Last updated: 2026-03-06
   - `./gradlew build` passed (2026-03-06, function-core compatibility scaffolding unit).
   - `./gradlew test` passed (2026-03-06, function-call compatibility path unit).
   - `./gradlew build` passed (2026-03-06, function-call compatibility path unit).
+  - `./gradlew test` passed (2026-03-06, function implementation compatibility unit).
+  - `./gradlew build` passed (2026-03-06, function implementation compatibility unit).
 
 ## Important notes
 - Current compatibility classes are intentionally minimal to unblock module-level compilation.
@@ -190,7 +199,7 @@ Last updated: 2026-03-06
    - `ReturnHandler` stack과 section-trigger 실행 semantics를 upstream 수준으로 보강
    - remaining `ch.njol.skript.lang.util` parity classes/files (`AnyContains`, `AnyProvider`, `AnyValued`, `package-info`)
    - remaining `ch.njol.skript.lang.parser` parity wiring/files (`ParsingStack` integration into parser flow, `ParseStackOverflowException` usage, `package-info`)
-   - remaining `ch.njol.skript.lang.function` package port (`ScriptFunction`, `JavaFunction`, `SimpleJavaFunction`, legacy registration helpers, `package-info`)
+   - remaining `ch.njol.skript.lang.function` package port (legacy registration helpers/parsing fidelity in `Functions`/`FunctionReference`, `package-info`)
    - variable runtime fidelity pass (`Variable`/`Variables` semantics: list provider depth, type hints, default variables, arithmetic/comparator parity)
    - remaining legacy parser/function internals port
 2. Wire Fabric/Stimuli runtime to `ch.njol.skript.lang.SkriptEvent` trigger execution path.
