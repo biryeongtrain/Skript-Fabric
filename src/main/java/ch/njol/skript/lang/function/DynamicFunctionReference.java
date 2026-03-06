@@ -173,7 +173,11 @@ public class DynamicFunctionReference<Result> implements AnyNamed, Validated {
             DynamicFunctionReference<Object> reference = new DynamicFunctionReference<>(clean);
             return reference.valid() ? reference : null;
         }
-        DynamicFunctionReference<Object> reference = new DynamicFunctionReference<>(clean, null);
+        Function<?> function = Functions.getFunction(clean, sourceScript);
+        if (function == null) {
+            return null;
+        }
+        DynamicFunctionReference<Object> reference = new DynamicFunctionReference<>(function);
         return reference.valid() ? reference : null;
     }
 

@@ -80,6 +80,28 @@ class FunctionCallCompatibilityTest {
     }
 
     @Test
+    void dynamicFunctionReferenceResolvesLocalFunctionUsingSourceScript() {
+        registerLocalEchoFunction("local.sk", "localEcho");
+
+        DynamicFunctionReference<?> reference = DynamicFunctionReference.resolveFunction("localEcho", "local.sk");
+        assertNotNull(reference);
+        assertTrue(reference.valid());
+
+        Object[] values = reference.execute(SkriptEvent.EMPTY, "local");
+        assertNotNull(values);
+        assertArrayEquals(new Object[]{"local"}, values);
+    }
+
+    @Test
+    void parseFunctionResolvesStringifiedLocalReference() {
+        registerLocalEchoFunction("local.sk", "stringifiedLocal");
+
+        DynamicFunctionReference<?> reference = DynamicFunctionReference.parseFunction("stringifiedLocal() from local.sk");
+        assertNotNull(reference);
+        assertTrue(reference.valid());
+    }
+
+    @Test
     void functionReferenceTracksValidatedSignatureCalls() {
         EchoFunction function = registerEchoFunction();
 
@@ -107,6 +129,25 @@ class FunctionCallCompatibilityTest {
         );
         EchoFunction function = new EchoFunction(signature);
         Functions.register(function);
+        return function;
+    }
+
+    private static EchoFunction registerLocalEchoFunction(String script, String name) {
+        ClassInfo<String> stringInfo = Classes.getSuperClassInfo(String.class);
+        Signature<String> signature = new Signature<>(
+                script,
+                name,
+                new Parameter[]{new Parameter<>("value", stringInfo, true, null)},
+                true,
+                stringInfo,
+                true
+        );
+        EchoFunction function = new EchoFunction(signature);
+        Functions.registerSignature(signature);
+        Namespace namespace = Functions.getScriptNamespace(script);
+        assertNotNull(namespace);
+        namespace.addFunction(function);
+        FunctionRegistry.getRegistry().register(script, function);
         return function;
     }
 
