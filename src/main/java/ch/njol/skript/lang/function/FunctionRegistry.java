@@ -54,6 +54,30 @@ public final class FunctionRegistry implements Registry<Function<?>> {
         namespaces.clear();
     }
 
+    public void remove(@NotNull Signature<?> signature) {
+        Objects.requireNonNull(signature, "signature");
+        NamespaceIdentifier namespaceId = namespaceId(signature.isLocal() ? signature.namespace() : null);
+        FunctionIdentifier identifier = FunctionIdentifier.of(signature);
+        NamespaceData data = namespaces.get(namespaceId);
+        if (data == null) {
+            return;
+        }
+        synchronized (data) {
+            data.signatures.remove(identifier);
+            data.functions.remove(identifier);
+            Set<FunctionIdentifier> identifiersWithName = data.identifiers.get(identifier.name);
+            if (identifiersWithName != null) {
+                identifiersWithName.remove(identifier);
+                if (identifiersWithName.isEmpty()) {
+                    data.identifiers.remove(identifier.name);
+                }
+            }
+            if (data.signatures.isEmpty() && data.functions.isEmpty() && data.identifiers.isEmpty()) {
+                namespaces.remove(namespaceId);
+            }
+        }
+    }
+
     public void register(@Nullable String namespace, @NotNull Signature<?> signature) {
         Objects.requireNonNull(signature, "signature");
         validateLocality(namespace, signature.isLocal(), "signature");

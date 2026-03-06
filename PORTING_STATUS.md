@@ -163,6 +163,15 @@ Last updated: 2026-03-06
   - `StackOverflowError` during parse-time instantiation/init now wraps to `ParseStackOverflowException` with stack snapshot
   - Added tests:
     - `ch.njol.skript.lang.parser.SkriptParserParsingStackIntegrationTest`
+- Aligned function facade namespace semantics more closely to upstream:
+  - `Functions.registerSignature(...)` now allows overloads with different argument types while still rejecting same-locality duplicates
+  - `Functions.getLocalSignature(...)` and `getLocalFunction(...)` now fall back through the script namespace like upstream `Namespace#getSignature/getFunction`
+  - Added `Functions.clearFunctions(...)`, `unregisterFunction(...)`, `validateFunctions()`, and Java-function enumeration helper
+  - `FunctionRegistry` now supports removing registered signatures/functions
+  - `FunctionReference` now tracks validated calls on `Signature.calls()` and exposes revalidation helpers
+  - Added tests:
+    - `ch.njol.skript.lang.function.FunctionCoreCompatibilityTest`
+    - `ch.njol.skript.lang.function.FunctionCallCompatibilityTest`
 - Main sources now compile successfully.
 - Legacy tests tied to removed `org.skriptlang.skript.core.*` were removed.
 - New language-focused test added:
@@ -203,6 +212,9 @@ Last updated: 2026-03-06
   - `./gradlew test --tests ch.njol.skript.lang.parser.SkriptParserParsingStackIntegrationTest` passed (2026-03-06, parser-stack integration unit).
   - `./gradlew test` passed (2026-03-06, parser-stack integration unit).
   - `./gradlew build` passed (2026-03-06, parser-stack integration unit).
+  - `./gradlew test --tests ch.njol.skript.lang.function.FunctionCoreCompatibilityTest --tests ch.njol.skript.lang.function.FunctionCallCompatibilityTest` passed (2026-03-06, function facade namespace semantics unit).
+  - `./gradlew test` passed (2026-03-06, function facade namespace semantics unit).
+  - `./gradlew build` passed (2026-03-06, function facade namespace semantics unit).
 
 ## Important notes
 - Current compatibility classes are intentionally minimal to unblock module-level compilation.
@@ -216,7 +228,7 @@ Last updated: 2026-03-06
    - `ReturnHandler` stack과 section-trigger 실행 semantics를 upstream 수준으로 보강
    - remaining `ch.njol.skript.lang.util` parity files (`package-info`)
    - remaining `ch.njol.skript.lang.parser` parity/files (`package-info`, deeper parser-state fidelity beyond current stack wiring)
-   - remaining `ch.njol.skript.lang.function` package port (legacy registration helpers/parsing fidelity in `Functions`/`FunctionReference`, `package-info`)
+   - remaining `ch.njol.skript.lang.function` package port (deeper `FunctionReference` argument/contract fidelity, unload/runtime semantics, `package-info`)
    - variable runtime fidelity pass (`Variable`/`Variables` semantics: list provider depth, type hints, default variables, arithmetic/comparator parity)
    - remaining legacy parser/function internals port
 2. Wire Fabric/Stimuli runtime to `ch.njol.skript.lang.SkriptEvent` trigger execution path.

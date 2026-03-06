@@ -3,6 +3,7 @@ package ch.njol.skript.lang.function;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ch.njol.skript.classes.ClassInfo;
@@ -76,6 +77,22 @@ class FunctionCallCompatibilityTest {
 
         Expression<?> validated = reference.validate(new Expression[]{new SimpleLiteral<>("value", false)});
         assertNotNull(validated);
+    }
+
+    @Test
+    void functionReferenceTracksValidatedSignatureCalls() {
+        EchoFunction function = registerEchoFunction();
+
+        FunctionReference<?> reference = new FunctionReference<>(
+                "echo",
+                "caller.sk",
+                new Class[]{String.class},
+                new Expression[]{new SimpleLiteral<>("track", false)}
+        );
+
+        assertTrue(reference.validateFunction(true));
+        assertSame(function.getSignature(), reference.getRegisteredSignature());
+        assertTrue(function.getSignature().calls().contains(reference));
     }
 
     private static EchoFunction registerEchoFunction() {

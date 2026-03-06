@@ -47,6 +47,13 @@ public class FunctionReference<T> {
             return false;
         }
         Signature<?> found = retrieval.retrieved();
+        boolean singleListParameter = found.getMaxParameters() == 1 && !found.getParameter(0).isSingle();
+        if (!singleListParameter && parameters.length > found.getMaxParameters()) {
+            return false;
+        }
+        if (parameters.length < found.getMinParameters()) {
+            return false;
+        }
 
         if (returnTypes != null && returnTypes.length > 0) {
             Class<?> candidate = found.returnType();
@@ -54,9 +61,22 @@ public class FunctionReference<T> {
                 return false;
             }
         }
+        for (int i = 0; i < parameters.length; i++) {
+            Parameter<?> parameter = found.getParameters()[singleListParameter ? 0 : i];
+            Class<?> targetType = component(parameter.type());
+            Expression<?> converted = parameters[i].getConvertedExpression(targetType);
+            if (converted == null) {
+                return false;
+            }
+            if (parameter.isSingle() && !converted.isSingle()) {
+                return false;
+            }
+            parameters[i] = converted;
+        }
         @SuppressWarnings("unchecked")
         Signature<? extends T> cast = (Signature<? extends T>) found;
         signature = cast;
+        signature.addCall(this);
         single = found.isSingle();
 
         FunctionRegistry.Retrieval<Function<?>> functionRetrieval = registry.getFunction(script, functionName, parameterTypes);
@@ -68,6 +88,14 @@ public class FunctionReference<T> {
             function = null;
         }
         return true;
+    }
+
+    public boolean validate() {
+        return validateFunction(false);
+    }
+
+    public @Nullable String namespace() {
+        return script;
     }
 
     public @Nullable Signature<? extends T> getRegisteredSignature() {
@@ -143,6 +171,10 @@ public class FunctionReference<T> {
             types[i] = parameter.isSingle() ? returnType : returnType.arrayType();
         }
         return types;
+    }
+
+    private static Class<?> component(Class<?> type) {
+        return type.isArray() ? type.getComponentType() : type;
     }
 
     public static Object[][] consign(Object... arguments) {

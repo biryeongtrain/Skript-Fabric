@@ -3,6 +3,7 @@ package ch.njol.skript.lang.function;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ch.njol.skript.classes.ClassInfo;
@@ -162,6 +163,97 @@ class FunctionCoreCompatibilityTest {
         Signature<?> registered = Functions.registerSignature(localSignature);
         assertNotNull(registered);
         assertNotNull(Functions.getLocalSignature("helloLocal", "script.sk"));
+    }
+
+    @Test
+    void functionsFacadeAllowsOverloadedScriptSignatures() {
+        Functions.clear();
+
+        Signature<Integer> numberSignature = new Signature<>(
+                "script.sk",
+                "overloaded",
+                new Parameter[]{new Parameter<>("x", Classes.getSuperClassInfo(Integer.class), true, null)},
+                false,
+                Classes.getSuperClassInfo(Integer.class),
+                true
+        );
+        Signature<Integer> textSignature = new Signature<>(
+                "script.sk",
+                "overloaded",
+                new Parameter[]{new Parameter<>("x", Classes.getSuperClassInfo(String.class), true, null)},
+                false,
+                Classes.getSuperClassInfo(Integer.class),
+                true
+        );
+
+        assertSame(numberSignature, Functions.registerSignature(numberSignature));
+        assertSame(textSignature, Functions.registerSignature(textSignature));
+        assertEquals(
+                FunctionRegistry.RetrievalResult.EXACT,
+                FunctionRegistry.getRegistry().getExactSignature(null, "overloaded", Integer.class).result()
+        );
+        assertEquals(
+                FunctionRegistry.RetrievalResult.EXACT,
+                FunctionRegistry.getRegistry().getExactSignature(null, "overloaded", String.class).result()
+        );
+    }
+
+    @Test
+    void localLookupFallsBackToGlobalMembersInSameScriptNamespace() {
+        Functions.clear();
+
+        Signature<Integer> globalSignature = new Signature<>(
+                "script.sk",
+                "shared",
+                new Parameter[]{new Parameter<>("x", Classes.getSuperClassInfo(Integer.class), true, null)},
+                false,
+                Classes.getSuperClassInfo(Integer.class),
+                true
+        );
+        RecordingFunction function = new RecordingFunction(globalSignature);
+
+        assertNotNull(Functions.registerSignature(globalSignature));
+        Namespace namespace = Functions.getScriptNamespace("script.sk");
+        assertNotNull(namespace);
+        namespace.addFunction(function);
+        FunctionRegistry.getRegistry().register(null, function);
+
+        assertSame(globalSignature, Functions.getLocalSignature("shared", "script.sk"));
+        assertSame(function, Functions.getLocalFunction("shared", "script.sk"));
+    }
+
+    @Test
+    void unregisterFunctionRemovesRegisteredSignatureAndImplementation() {
+        Functions.clear();
+
+        Signature<Integer> globalSignature = new Signature<>(
+                "script.sk",
+                "removeMe",
+                new Parameter[]{new Parameter<>("x", Classes.getSuperClassInfo(Integer.class), true, null)},
+                false,
+                Classes.getSuperClassInfo(Integer.class),
+                true
+        );
+        RecordingFunction function = new RecordingFunction(globalSignature);
+
+        assertNotNull(Functions.registerSignature(globalSignature));
+        Namespace namespace = Functions.getScriptNamespace("script.sk");
+        assertNotNull(namespace);
+        namespace.addFunction(function);
+        FunctionRegistry.getRegistry().register(null, function);
+
+        Functions.unregisterFunction(globalSignature);
+
+        assertNull(Functions.getGlobalSignature("removeMe"));
+        assertNull(Functions.getGlobalFunction("removeMe"));
+        assertEquals(
+                FunctionRegistry.RetrievalResult.NOT_REGISTERED,
+                FunctionRegistry.getRegistry().getExactSignature(null, "removeMe", Integer.class).result()
+        );
+        assertEquals(
+                FunctionRegistry.RetrievalResult.NOT_REGISTERED,
+                FunctionRegistry.getRegistry().getExactFunction(null, "removeMe", Integer.class).result()
+        );
     }
 
     private static class RecordingFunction extends Function<Integer> {
