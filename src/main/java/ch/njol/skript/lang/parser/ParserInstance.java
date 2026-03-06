@@ -29,6 +29,7 @@ public final class ParserInstance {
     }
 
     private final Map<Class<? extends Data>, Data> data = new ConcurrentHashMap<>();
+    private final ParsingStack parsingStack = new ParsingStack();
     private @Nullable Script currentScript;
     private @Nullable Node node;
     private @Nullable String currentEventName;
@@ -117,5 +118,13 @@ public final class ParserInstance {
 
     public List<TriggerSection> getCurrentSections() {
         return currentSections;
+    }
+
+    /**
+     * Gets the current parsing stack.
+     * Modifying it directly is possible but not recommended.
+     */
+    public ParsingStack getParsingStack() {
+        return parsingStack;
     }
 }

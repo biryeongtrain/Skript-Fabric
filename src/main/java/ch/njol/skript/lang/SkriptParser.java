@@ -2,6 +2,9 @@ package ch.njol.skript.lang;
 
 import ch.njol.skript.Skript;
 import ch.njol.skript.lang.function.FunctionReference;
+import ch.njol.skript.lang.parser.ParseStackOverflowException;
+import ch.njol.skript.lang.parser.ParserInstance;
+import ch.njol.skript.lang.parser.ParsingStack;
 import ch.njol.util.Kleenean;
 import java.util.Iterator;
 import java.util.regex.Pattern;
@@ -67,20 +70,39 @@ public class SkriptParser {
             @Nullable String defaultError
     ) {
         String input = expr == null ? "" : expr.trim();
+        ParsingStack parsingStack = ParserInstance.get().getParsingStack();
         while (iterator.hasNext()) {
             SyntaxElementInfo<? extends E> info = iterator.next();
-            int matchedPattern = matchPattern(input, info.getPatterns());
-            if (matchedPattern < 0) {
-                continue;
-            }
-            E element = instantiate(info.getElementClass());
-            if (element == null) {
-                continue;
-            }
-            ParseResult parseResult = new ParseResult();
-            parseResult.expr = input;
-            if (element.init(new Expression<?>[0], matchedPattern, Kleenean.FALSE, parseResult)) {
-                return element;
+            String[] patterns = info.getPatterns();
+            for (int matchedPattern = 0; patterns != null && matchedPattern < patterns.length; matchedPattern++) {
+                ParsingStack.Element stackElement = new ParsingStack.Element(legacySyntaxInfo(info), matchedPattern);
+                E element = null;
+                boolean matched = false;
+                try {
+                    parsingStack.push(stackElement);
+                    matched = matches(input, patterns[matchedPattern]);
+                    if (matched) {
+                        element = instantiate(info.getElementClass());
+                    }
+                } catch (StackOverflowError error) {
+                    throw new ParseStackOverflowException(error, new ParsingStack(parsingStack));
+                } finally {
+                    ParsingStack.Element popped = parsingStack.pop();
+                    assert popped.syntaxElementInfo().type() == stackElement.syntaxElementInfo().type()
+                            && popped.patternIndex() == stackElement.patternIndex();
+                }
+                if (!matched || element == null) {
+                    continue;
+                }
+                ParseResult parseResult = new ParseResult();
+                parseResult.expr = input;
+                try {
+                    if (element.init(new Expression<?>[0], matchedPattern, Kleenean.FALSE, parseResult)) {
+                        return element;
+                    }
+                } catch (StackOverflowError error) {
+                    throw new ParseStackOverflowException(error, new ParsingStack(parsingStack));
+                }
             }
         }
         if (defaultError != null && !defaultError.isBlank()) {
@@ -97,20 +119,39 @@ public class SkriptParser {
             @Nullable String defaultError
     ) {
         String input = expr == null ? "" : expr.trim();
+        ParsingStack parsingStack = ParserInstance.get().getParsingStack();
         while (iterator.hasNext()) {
             SyntaxInfo<? extends E> info = iterator.next();
-            int matchedPattern = matchPattern(input, info.patterns());
-            if (matchedPattern < 0) {
-                continue;
-            }
-            E element = instantiate(info.type());
-            if (element == null) {
-                continue;
-            }
-            ParseResult parseResult = new ParseResult();
-            parseResult.expr = input;
-            if (element.init(new Expression<?>[0], matchedPattern, Kleenean.FALSE, parseResult)) {
-                return element;
+            String[] patterns = info.patterns();
+            for (int matchedPattern = 0; patterns != null && matchedPattern < patterns.length; matchedPattern++) {
+                ParsingStack.Element stackElement = new ParsingStack.Element(rawSyntaxInfo(info), matchedPattern);
+                E element = null;
+                boolean matched = false;
+                try {
+                    parsingStack.push(stackElement);
+                    matched = matches(input, patterns[matchedPattern]);
+                    if (matched) {
+                        element = instantiate(info.type());
+                    }
+                } catch (StackOverflowError error) {
+                    throw new ParseStackOverflowException(error, new ParsingStack(parsingStack));
+                } finally {
+                    ParsingStack.Element popped = parsingStack.pop();
+                    assert popped.syntaxElementInfo().type() == stackElement.syntaxElementInfo().type()
+                            && popped.patternIndex() == stackElement.patternIndex();
+                }
+                if (!matched || element == null) {
+                    continue;
+                }
+                ParseResult parseResult = new ParseResult();
+                parseResult.expr = input;
+                try {
+                    if (element.init(new Expression<?>[0], matchedPattern, Kleenean.FALSE, parseResult)) {
+                        return element;
+                    }
+                } catch (StackOverflowError error) {
+                    throw new ParseStackOverflowException(error, new ParsingStack(parsingStack));
+                }
             }
         }
         if (defaultError != null && !defaultError.isBlank()) {
@@ -119,12 +160,26 @@ public class SkriptParser {
         return null;
     }
 
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static <E extends SyntaxElement> SyntaxInfo<E> legacySyntaxInfo(SyntaxElementInfo<? extends E> info) {
+        return new SyntaxInfo((Class<E>) info.getElementClass(), info.getPatterns(), info.getOriginClassPath());
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static <E extends SyntaxElement> SyntaxInfo<E> rawSyntaxInfo(SyntaxInfo<? extends E> info) {
+        return (SyntaxInfo) info;
+    }
+
     private static <E extends SyntaxElement> @Nullable E instantiate(Class<? extends E> type) {
         try {
             var constructor = type.getDeclaredConstructor();
             constructor.setAccessible(true);
             return constructor.newInstance();
-        } catch (ReflectiveOperationException ignored) {
+        } catch (ReflectiveOperationException error) {
+            Throwable cause = error.getCause();
+            if (cause instanceof StackOverflowError stackOverflowError) {
+                throw stackOverflowError;
+            }
             return null;
         }
     }

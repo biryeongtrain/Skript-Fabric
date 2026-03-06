@@ -157,6 +157,12 @@ Last updated: 2026-03-06
   - Added `ch.njol.skript.lang.util.common.AnyValued`
   - Added tests:
     - `ch.njol.skript.lang.util.common.AnyCommonCompatibilityTest`
+- Added parser-stack runtime wiring:
+  - `ParserInstance` now exposes `getParsingStack()`
+  - `SkriptParser.parseModern(...)` and `parseStatic(...)` now push/pop `ParsingStack.Element` per pattern attempt
+  - `StackOverflowError` during parse-time instantiation/init now wraps to `ParseStackOverflowException` with stack snapshot
+  - Added tests:
+    - `ch.njol.skript.lang.parser.SkriptParserParsingStackIntegrationTest`
 - Main sources now compile successfully.
 - Legacy tests tied to removed `org.skriptlang.skript.core.*` were removed.
 - New language-focused test added:
@@ -194,6 +200,9 @@ Last updated: 2026-03-06
   - `./gradlew build` passed (2026-03-06, function implementation compatibility unit).
   - `./gradlew test` passed (2026-03-06, Any* common provider compatibility unit).
   - `./gradlew build` passed (2026-03-06, Any* common provider compatibility unit).
+  - `./gradlew test --tests ch.njol.skript.lang.parser.SkriptParserParsingStackIntegrationTest` passed (2026-03-06, parser-stack integration unit).
+  - `./gradlew test` passed (2026-03-06, parser-stack integration unit).
+  - `./gradlew build` passed (2026-03-06, parser-stack integration unit).
 
 ## Important notes
 - Current compatibility classes are intentionally minimal to unblock module-level compilation.
@@ -206,7 +215,7 @@ Last updated: 2026-03-06
    - `ScriptLoader.loadItems(...)`를 실제 라인/노드 파싱 로직으로 확장 (현재는 minimal dispatch + node context + next chain)
    - `ReturnHandler` stack과 section-trigger 실행 semantics를 upstream 수준으로 보강
    - remaining `ch.njol.skript.lang.util` parity files (`package-info`)
-   - remaining `ch.njol.skript.lang.parser` parity wiring/files (`ParsingStack` integration into parser flow, `ParseStackOverflowException` usage, `package-info`)
+   - remaining `ch.njol.skript.lang.parser` parity/files (`package-info`, deeper parser-state fidelity beyond current stack wiring)
    - remaining `ch.njol.skript.lang.function` package port (legacy registration helpers/parsing fidelity in `Functions`/`FunctionReference`, `package-info`)
    - variable runtime fidelity pass (`Variable`/`Variables` semantics: list provider depth, type hints, default variables, arithmetic/comparator parity)
    - remaining legacy parser/function internals port
