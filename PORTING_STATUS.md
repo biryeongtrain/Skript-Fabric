@@ -91,6 +91,12 @@ Last updated: 2026-03-06
   - Added `StringUtils` utility shim (`join`, `multiply`)
   - Added tests:
     - `ch.njol.skript.lang.DefaultExpressionUtilsTest`
+- Added section-expression compatibility bridge:
+  - Added `ch.njol.skript.expressions.base.SectionExpression`
+  - Added `ch.njol.skript.lang.ExpressionSection`
+  - Extended `ParseLogHandler` with compatibility methods (`clear`, `hasError`, `stop`)
+  - Added tests:
+    - `ch.njol.skript.lang.ExpressionSectionCompatibilityTest`
 - Main sources now compile successfully.
 - Legacy tests tied to removed `org.skriptlang.skript.core.*` were removed.
 - New language-focused test added:
@@ -110,6 +116,8 @@ Last updated: 2026-03-06
   - `./gradlew build` passed (2026-03-06, literal string compatibility unit).
   - `./gradlew test` passed (2026-03-06, default expression utils unit).
   - `./gradlew build` passed (2026-03-06, default expression utils unit).
+  - `./gradlew test` passed (2026-03-06, expression section compatibility unit).
+  - `./gradlew build` passed (2026-03-06, expression section compatibility unit).
 
 ## Important notes
 - Current compatibility classes are intentionally minimal to unblock module-level compilation.
