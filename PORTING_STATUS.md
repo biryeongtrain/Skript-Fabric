@@ -48,6 +48,8 @@ Last updated: 2026-03-06
 - Minimal parser currently supports `on ...:` headers for core MVP events and action lines:
   - `cancel event` -> `DENY`
   - `allow event` / `uncancel event` -> `ALLOW`
+- Added minimal `send ...` effect support in parser/loader path:
+  - `send "text"` (and unquoted fallback) is parsed and sent to the event player context.
 - Added initial unit tests for core trigger dispatch ordering and pass-through behavior.
 - Added parser unit tests for known/unknown header handling.
 
@@ -61,7 +63,7 @@ Last updated: 2026-03-06
 1. Expand parser from minimal shell toward Skript-compatible block semantics and effects.
 2. Start with MVP syntax parity:
    - core events: join/quit (non-Stimuli fallback if needed), block break/place/use, command/chat, death/damage
-   - core effects: message/broadcast, variable set/delete, cancel event
+   - core effects: message/broadcast, variable set/delete, cancel event (partial: `send` + cancel/allow wired)
 3. Add Fabric GameTest-based integration tests for the implemented events/effects.
 
 ## Notes for next session

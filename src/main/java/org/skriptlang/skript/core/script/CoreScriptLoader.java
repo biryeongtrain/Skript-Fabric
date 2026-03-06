@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
 import java.util.stream.Stream;
+import org.skriptlang.skript.core.event.CoreMessageSink;
 import org.skriptlang.skript.core.runtime.SkriptCoreRuntime;
 import org.slf4j.Logger;
 
@@ -51,7 +52,14 @@ public final class CoreScriptLoader {
 
         List<ParsedScriptTrigger> triggers = parser.parse(scriptFile.getFileName().toString(), lines);
         for (ParsedScriptTrigger trigger : triggers) {
-            coreRuntime.registerTrigger(trigger.eventType(), event -> trigger.result());
+            coreRuntime.registerTrigger(trigger.eventType(), event -> {
+                if (event.payload() instanceof CoreMessageSink messageSink) {
+                    for (String message : trigger.messages()) {
+                        messageSink.sendMessage(message);
+                    }
+                }
+                return trigger.result();
+            });
         }
 
         if (!triggers.isEmpty()) {

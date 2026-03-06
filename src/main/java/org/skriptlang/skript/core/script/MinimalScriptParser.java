@@ -31,6 +31,7 @@ public final class MinimalScriptParser {
 
         CoreEventType currentEventType = null;
         CoreEventResult currentResult = CoreEventResult.PASS;
+        List<String> currentMessages = new ArrayList<>();
         int currentHeaderLine = -1;
 
         for (int index = 0; index < lines.size(); index++) {
@@ -44,9 +45,16 @@ public final class MinimalScriptParser {
 
             if (!Character.isWhitespace(line.charAt(0))) {
                 if (currentEventType != null) {
-                    triggers.add(new ParsedScriptTrigger(currentEventType, currentResult, scriptName, currentHeaderLine));
+                    triggers.add(new ParsedScriptTrigger(
+                            currentEventType,
+                            currentResult,
+                            List.copyOf(currentMessages),
+                            scriptName,
+                            currentHeaderLine
+                    ));
                     currentEventType = null;
                     currentResult = CoreEventResult.PASS;
+                    currentMessages.clear();
                     currentHeaderLine = -1;
                 }
 
@@ -65,11 +73,23 @@ public final class MinimalScriptParser {
             CoreEventResult actionResult = parseAction(trimmed);
             if (actionResult != CoreEventResult.PASS) {
                 currentResult = actionResult;
+                continue;
+            }
+
+            String message = parseSendAction(trimmed);
+            if (message != null) {
+                currentMessages.add(message);
             }
         }
 
         if (currentEventType != null) {
-            triggers.add(new ParsedScriptTrigger(currentEventType, currentResult, scriptName, currentHeaderLine));
+            triggers.add(new ParsedScriptTrigger(
+                    currentEventType,
+                    currentResult,
+                    List.copyOf(currentMessages),
+                    scriptName,
+                    currentHeaderLine
+            ));
         }
 
         return triggers;
@@ -94,5 +114,22 @@ public final class MinimalScriptParser {
             return CoreEventResult.ALLOW;
         }
         return CoreEventResult.PASS;
+    }
+
+    private String parseSendAction(String trimmedLine) {
+        String lowered = trimmedLine.toLowerCase(Locale.ENGLISH);
+        if (!lowered.startsWith("send ")) {
+            return null;
+        }
+
+        String body = trimmedLine.substring(5).trim();
+        if (body.length() >= 2) {
+            char first = body.charAt(0);
+            char last = body.charAt(body.length() - 1);
+            if ((first == '"' && last == '"') || (first == '\'' && last == '\'')) {
+                return body.substring(1, body.length() - 1);
+            }
+        }
+        return body;
     }
 }

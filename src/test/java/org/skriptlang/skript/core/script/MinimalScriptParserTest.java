@@ -26,6 +26,7 @@ class MinimalScriptParserTest {
         ParsedScriptTrigger trigger = triggers.getFirst();
         assertEquals(CoreEventType.BLOCK_BREAK, trigger.eventType());
         assertEquals(CoreEventResult.DENY, trigger.result());
+        assertTrue(trigger.messages().isEmpty());
         assertEquals(1, trigger.lineNumber());
     }
 
@@ -40,5 +41,22 @@ class MinimalScriptParserTest {
         );
 
         assertTrue(triggers.isEmpty());
+    }
+
+    @Test
+    void parsesSendActionText() {
+        List<ParsedScriptTrigger> triggers = parser.parse(
+                "test.sk",
+                List.of(
+                        "on chat:",
+                        "\tsend \"Hello world\""
+                )
+        );
+
+        assertEquals(1, triggers.size());
+        ParsedScriptTrigger trigger = triggers.getFirst();
+        assertEquals(CoreEventType.PLAYER_CHAT, trigger.eventType());
+        assertEquals(CoreEventResult.PASS, trigger.result());
+        assertEquals(List.of("Hello world"), trigger.messages());
     }
 }
