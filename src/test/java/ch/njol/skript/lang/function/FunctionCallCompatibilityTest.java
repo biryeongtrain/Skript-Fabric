@@ -8,6 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import ch.njol.skript.classes.ClassInfo;
 import ch.njol.skript.lang.Expression;
+import ch.njol.skript.lang.KeyProviderExpression;
+import ch.njol.skript.lang.KeyedValue;
+import ch.njol.skript.lang.util.SimpleExpression;
 import ch.njol.skript.lang.util.SimpleLiteral;
 import ch.njol.skript.registrations.Classes;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -117,6 +120,47 @@ class FunctionCallCompatibilityTest {
         assertTrue(function.getSignature().calls().contains(reference));
     }
 
+    @Test
+    void functionReferenceMergesArgumentsForSinglePluralParameter() {
+        registerPluralEchoFunction("collect");
+
+        FunctionReference<String> reference = new FunctionReference<>(
+                "collect",
+                null,
+                null,
+                new Expression[]{
+                        new SimpleLiteral<>("a", false),
+                        new SimpleLiteral<>("b", false),
+                        new SimpleLiteral<>("c", false)
+                }
+        );
+
+        assertTrue(reference.validateFunction(true));
+        String[] values = reference.execute(SkriptEvent.EMPTY);
+        assertNotNull(values);
+        assertArrayEquals(new String[]{"a", "b", "c"}, values);
+    }
+
+    @Test
+    void exprFunctionCallPreservesKeysForSinglePluralParameter() {
+        registerPluralEchoFunction("collectKeys");
+
+        FunctionReference<String> reference = new FunctionReference<>(
+                "collectKeys",
+                null,
+                null,
+                new Expression[]{
+                        new FixedKeyExpression(new String[]{"x", "y"}, new String[]{"k1", "k2"})
+                }
+        );
+
+        assertTrue(reference.validateFunction(true));
+        ExprFunctionCall<String> expression = new ExprFunctionCall<>(reference);
+
+        assertArrayEquals(new String[]{"x", "y"}, expression.getArray(SkriptEvent.EMPTY));
+        assertArrayEquals(new String[]{"k1", "k2"}, expression.getArrayKeys(SkriptEvent.EMPTY));
+    }
+
     private static EchoFunction registerEchoFunction() {
         ClassInfo<String> stringInfo = Classes.getSuperClassInfo(String.class);
         Signature<String> signature = new Signature<>(
@@ -148,6 +192,21 @@ class FunctionCallCompatibilityTest {
         assertNotNull(namespace);
         namespace.addFunction(function);
         FunctionRegistry.getRegistry().register(script, function);
+        return function;
+    }
+
+    private static ListEchoFunction registerPluralEchoFunction(String name) {
+        ClassInfo<String> stringInfo = Classes.getSuperClassInfo(String.class);
+        Signature<String> signature = new Signature<>(
+                null,
+                name,
+                new Parameter[]{new Parameter<>("values", stringInfo, false, null)},
+                false,
+                stringInfo,
+                false
+        );
+        ListEchoFunction function = new ListEchoFunction(signature);
+        Functions.register(function);
         return function;
     }
 
@@ -186,6 +245,80 @@ class FunctionCallCompatibilityTest {
         public boolean resetReturnValue() {
             returnedKeys = null;
             return true;
+        }
+    }
+
+    private static final class ListEchoFunction extends Function<String> {
+
+        private String[] returnedKeys;
+
+        private ListEchoFunction(Signature<String> signature) {
+            super(signature);
+        }
+
+        @Override
+        public String[] execute(FunctionEvent<?> event, Object[][] params) {
+            if (params.length == 0 || params[0] == null) {
+                returnedKeys = new String[0];
+                return new String[0];
+            }
+            Object[] source = params[0];
+            String[] values = new String[source.length];
+            String[] keys = new String[source.length];
+            for (int i = 0; i < source.length; i++) {
+                Object value = source[i];
+                if (value instanceof KeyedValue<?> keyedValue) {
+                    values[i] = String.valueOf(keyedValue.value());
+                    keys[i] = keyedValue.key();
+                } else {
+                    values[i] = String.valueOf(value);
+                    keys[i] = String.valueOf(i + 1);
+                }
+            }
+            returnedKeys = keys;
+            return values;
+        }
+
+        @Override
+        public String[] returnedKeys() {
+            return returnedKeys;
+        }
+
+        @Override
+        public boolean resetReturnValue() {
+            returnedKeys = null;
+            return true;
+        }
+    }
+
+    private static final class FixedKeyExpression extends SimpleExpression<String> implements KeyProviderExpression<String> {
+
+        private final String[] values;
+        private final String[] keys;
+
+        private FixedKeyExpression(String[] values, String[] keys) {
+            this.values = values;
+            this.keys = keys;
+        }
+
+        @Override
+        protected String[] get(SkriptEvent event) {
+            return values.clone();
+        }
+
+        @Override
+        public String[] getArrayKeys(SkriptEvent event) {
+            return keys.clone();
+        }
+
+        @Override
+        public boolean areKeysRecommended() {
+            return true;
+        }
+
+        @Override
+        public Class<? extends String> getReturnType() {
+            return String.class;
         }
     }
 }

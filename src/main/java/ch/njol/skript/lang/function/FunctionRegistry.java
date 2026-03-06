@@ -123,7 +123,7 @@ public final class FunctionRegistry implements Registry<Function<?>> {
 
     public Retrieval<Signature<?>> getExactSignature(@Nullable String namespace, String name, Class<?>... args) {
         NamespaceIdentifier namespaceId = namespaceId(namespace);
-        FunctionIdentifier identifier = new FunctionIdentifier(name, normalizeTypes(args));
+        FunctionIdentifier identifier = new FunctionIdentifier(name, args.length, Arrays.copyOf(args, args.length));
 
         Signature<?> local = getExactSignature(namespaceId, identifier);
         if (local != null) {
@@ -149,7 +149,7 @@ public final class FunctionRegistry implements Registry<Function<?>> {
 
     public Retrieval<Function<?>> getExactFunction(@Nullable String namespace, String name, Class<?>... args) {
         NamespaceIdentifier namespaceId = namespaceId(namespace);
-        FunctionIdentifier identifier = new FunctionIdentifier(name, normalizeTypes(args));
+        FunctionIdentifier identifier = new FunctionIdentifier(name, args.length, Arrays.copyOf(args, args.length));
 
         Function<?> local = getExactFunction(namespaceId, identifier);
         if (local != null) {
@@ -183,7 +183,7 @@ public final class FunctionRegistry implements Registry<Function<?>> {
             return;
         }
         for (FunctionIdentifier identifier : identifiers) {
-            if (!matches(args, identifier.args)) {
+            if (!matches(args, identifier)) {
                 continue;
             }
             Signature<?> signature = data.signatures.get(identifier);
@@ -203,7 +203,7 @@ public final class FunctionRegistry implements Registry<Function<?>> {
             return;
         }
         for (FunctionIdentifier identifier : identifiers) {
-            if (!matches(args, identifier.args)) {
+            if (!matches(args, identifier)) {
                 continue;
             }
             Function<?> function = data.functions.get(identifier);
@@ -249,13 +249,26 @@ public final class FunctionRegistry implements Registry<Function<?>> {
         return data != null && data.signatures.containsKey(identifier);
     }
 
-    private static boolean matches(Class<?>[] provided, Class<?>[] expected) {
-        if (provided.length != expected.length) {
+    private static boolean matches(Class<?>[] provided, FunctionIdentifier expected) {
+        if (expected.args.length == 1 && expected.args[0].isArray()) {
+            if (provided.length < expected.minArgCount) {
+                return false;
+            }
+            Class<?> arrayType = component(expected.args[0]);
+            for (Class<?> providedArg : provided) {
+                Class<?> from = component(providedArg);
+                if (from == null || arrayType == null || !Converters.converterExists(from, arrayType)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (provided.length > expected.args.length || provided.length < expected.minArgCount) {
             return false;
         }
         for (int i = 0; i < provided.length; i++) {
             Class<?> from = component(provided[i]);
-            Class<?> to = component(expected[i]);
+            Class<?> to = component(expected.args[i]);
             if (from == null || to == null) {
                 return false;
             }
@@ -267,14 +280,6 @@ public final class FunctionRegistry implements Registry<Function<?>> {
             }
         }
         return true;
-    }
-
-    private static Class<?>[] normalizeTypes(Class<?>[] types) {
-        Class<?>[] normalized = new Class<?>[types.length];
-        for (int i = 0; i < types.length; i++) {
-            normalized[i] = component(types[i]);
-        }
-        return normalized;
     }
 
     private static @Nullable Class<?> component(@Nullable Class<?> type) {
@@ -353,19 +358,20 @@ public final class FunctionRegistry implements Registry<Function<?>> {
 
     static final class FunctionIdentifier {
         private final String name;
+        private final int minArgCount;
         private final Class<?>[] args;
 
-        private FunctionIdentifier(String name, Class<?>[] args) {
+        private FunctionIdentifier(String name, int minArgCount, Class<?>[] args) {
             this.name = name;
+            this.minArgCount = minArgCount;
             this.args = args;
         }
 
         static FunctionIdentifier of(Signature<?> signature) {
             Class<?>[] args = Arrays.stream(signature.getParameters())
                     .map(Parameter::type)
-                    .map(FunctionRegistry::component)
                     .toArray(Class[]::new);
-            return new FunctionIdentifier(signature.getName(), args);
+            return new FunctionIdentifier(signature.getName(), signature.getMinParameters(), args);
         }
 
         @Override

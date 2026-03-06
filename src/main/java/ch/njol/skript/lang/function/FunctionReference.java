@@ -1,15 +1,19 @@
 package ch.njol.skript.lang.function;
 
 import ch.njol.skript.lang.Expression;
+import ch.njol.skript.lang.KeyProviderExpression;
+import ch.njol.skript.lang.KeyedValue;
 import ch.njol.skript.lang.ParseContext;
 import ch.njol.skript.lang.SkriptParser;
 import ch.njol.skript.lang.util.SimpleLiteral;
 import ch.njol.skript.registrations.Classes;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import org.jetbrains.annotations.Nullable;
 import org.skriptlang.skript.lang.converter.Converters;
 import org.skriptlang.skript.lang.event.SkriptEvent;
@@ -24,6 +28,7 @@ public class FunctionReference<T> {
     private @Nullable Function<? extends T> function;
     private final Expression<?>[] parameters;
     private boolean single;
+    private boolean singleListParam;
     private final @Nullable Class<? extends T>[] returnTypes;
     public final @Nullable String script;
 
@@ -47,8 +52,8 @@ public class FunctionReference<T> {
             return false;
         }
         Signature<?> found = retrieval.retrieved();
-        boolean singleListParameter = found.getMaxParameters() == 1 && !found.getParameter(0).isSingle();
-        if (!singleListParameter && parameters.length > found.getMaxParameters()) {
+        singleListParam = found.getMaxParameters() == 1 && !found.getParameter(0).isSingle();
+        if (!singleListParam && parameters.length > found.getMaxParameters()) {
             return false;
         }
         if (parameters.length < found.getMinParameters()) {
@@ -62,7 +67,7 @@ public class FunctionReference<T> {
             }
         }
         for (int i = 0; i < parameters.length; i++) {
-            Parameter<?> parameter = found.getParameters()[singleListParameter ? 0 : i];
+            Parameter<?> parameter = found.getParameters()[singleListParam ? 0 : i];
             Class<?> targetType = component(parameter.type());
             Expression<?> converted = parameters[i].getConvertedExpression(targetType);
             if (converted == null) {
@@ -123,12 +128,13 @@ public class FunctionReference<T> {
             return null;
         }
 
-        Object[][] values = new Object[parameters.length][];
-        for (int i = 0; i < parameters.length; i++) {
-            Expression<?> parameter = parameters[i];
-            values[i] = parameter.isSingle()
-                    ? singleValue(parameter.getSingle(event))
-                    : parameter.getArray(event);
+        Object[][] values = new Object[singleListParam ? 1 : parameters.length][];
+        if (singleListParam) {
+            values[0] = evaluateSingleListParameter(bound.getParameter(0), parameters, event);
+        } else {
+            for (int i = 0; i < parameters.length; i++) {
+                values[i] = bound.getParameter(i).evaluate(parameters[i], event);
+            }
         }
 
         T[] result = bound.execute(values);
@@ -140,8 +146,49 @@ public class FunctionReference<T> {
         return converted;
     }
 
-    private static Object[] singleValue(@Nullable Object value) {
-        return value == null ? new Object[0] : new Object[]{value};
+    private Object @Nullable [] evaluateSingleListParameter(
+            Parameter<?> parameter,
+            Expression<?>[] arguments,
+            SkriptEvent event
+    ) {
+        if (arguments.length == 0) {
+            return null;
+        }
+        if (!parameter.hasModifier(Parameter.Modifier.KEYED)) {
+            if (arguments.length == 1) {
+                return parameter.evaluate(arguments[0], event);
+            }
+            List<Object> values = new ArrayList<>();
+            for (Expression<?> argument : arguments) {
+                values.addAll(Arrays.asList(argument.getArray(event)));
+            }
+            return values.toArray();
+        }
+
+        List<Object> values = new ArrayList<>();
+        Set<String> keys = new LinkedHashSet<>();
+        int generatedKey = 1;
+        for (Expression<?> argument : arguments) {
+            Object[] argumentValues = argument.getArray(event);
+            String[] argumentKeys = KeyProviderExpression.areKeysRecommended(argument)
+                    ? ((KeyProviderExpression<?>) argument).getArrayKeys(event)
+                    : null;
+            for (int i = 0; i < argumentValues.length; i++) {
+                String key;
+                if (argumentKeys == null || i >= argumentKeys.length || argumentKeys[i] == null) {
+                    do {
+                        key = String.valueOf(generatedKey++);
+                    } while (!keys.add(key));
+                } else {
+                    key = argumentKeys[i];
+                    if (!keys.add(key)) {
+                        continue;
+                    }
+                }
+                values.add(Classes.clone(argumentValues[i]));
+            }
+        }
+        return KeyedValue.zip(values.toArray(), keys.toArray(String[]::new));
     }
 
     private static Class<?> commonType(Class<?>[] types) {
