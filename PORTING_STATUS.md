@@ -20,6 +20,7 @@ Last updated: 2026-03-06
   - `core.event` (`CoreEvent`, `CoreEventType`, `CoreEventResult`)
   - `core.trigger` (`CoreTrigger`, `CoreTriggerRegistry`)
   - `core.runtime` (`SkriptCoreRuntime`)
+  - `core.script` (`CoreScriptLoader`, `MinimalScriptParser`, `ParsedScriptTrigger`)
 - Refactored package layout to upstream-aligned namespace:
   - `org.skriptlang.skript.fabric` (entrypoint)
   - `org.skriptlang.skript.fabric.bootstrap`
@@ -43,7 +44,12 @@ Last updated: 2026-03-06
   - `PlayerDamageEvent`
   - `PlayerDeathEvent`
 - Dispatcher now maps Stimuli events to core runtime dispatch with typed Fabric payload records.
+- Runtime now loads `.sk` files from `config/skript-fabric/scripts` on server start and registers parsed triggers.
+- Minimal parser currently supports `on ...:` headers for core MVP events and action lines:
+  - `cancel event` -> `DENY`
+  - `allow event` / `uncancel event` -> `ALLOW`
 - Added initial unit tests for core trigger dispatch ordering and pass-through behavior.
+- Added parser unit tests for known/unknown header handling.
 
 ## Why this shape first
 - Preserves a clean seam between:
@@ -52,7 +58,7 @@ Last updated: 2026-03-06
 - Allows incremental implementation of Skript semantics without rewriting event registration repeatedly.
 
 ## Immediate next milestones
-1. Add script loading/parsing shell on top of `SkriptCoreRuntime` (initial minimal `.sk` support).
+1. Expand parser from minimal shell toward Skript-compatible block semantics and effects.
 2. Start with MVP syntax parity:
    - core events: join/quit (non-Stimuli fallback if needed), block break/place/use, command/chat, death/damage
    - core effects: message/broadcast, variable set/delete, cancel event
