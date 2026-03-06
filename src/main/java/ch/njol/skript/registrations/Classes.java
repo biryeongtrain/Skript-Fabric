@@ -1,0 +1,83 @@
+package ch.njol.skript.registrations;
+
+import ch.njol.skript.classes.ClassInfo;
+import ch.njol.skript.lang.ParseContext;
+import ch.njol.skript.util.StringMode;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
+import org.jetbrains.annotations.Nullable;
+import org.skriptlang.skript.lang.properties.Property;
+
+public final class Classes {
+
+    private static final Map<Class<?>, ClassInfo<?>> INFOS = new ConcurrentHashMap<>();
+
+    private Classes() {
+    }
+
+    @SuppressWarnings("unchecked")
+    public static <T> ClassInfo<T> getSuperClassInfo(Class<T> type) {
+        ClassInfo<?> exact = INFOS.get(type);
+        if (exact != null) {
+            return (ClassInfo<T>) exact;
+        }
+        for (Map.Entry<Class<?>, ClassInfo<?>> entry : INFOS.entrySet()) {
+            if (entry.getKey().isAssignableFrom(type)) {
+                return (ClassInfo<T>) entry.getValue();
+            }
+        }
+        ClassInfo<T> info = new ClassInfo<>(type);
+        INFOS.put(type, info);
+        return info;
+    }
+
+    public static void registerClassInfo(ClassInfo<?> info) {
+        INFOS.put(info.getC(), info);
+    }
+
+    public static Set<ClassInfo<?>> getClassInfosByProperty(Property<?> property) {
+        return INFOS.values().stream()
+                .filter(info -> info.hasProperty(property))
+                .collect(Collectors.toSet());
+    }
+
+    public static String toString(Object value, StringMode mode) {
+        return value == null ? "null" : value.toString();
+    }
+
+    public static String toString(Object[] values, boolean and) {
+        if (values == null || values.length == 0) {
+            return "";
+        }
+        return Arrays.stream(values).map(String::valueOf).collect(Collectors.joining(", "));
+    }
+
+    @SuppressWarnings("unchecked")
+    public static <T> @Nullable T parse(String text, Class<T> type, ParseContext context) {
+        if (type == String.class) {
+            return (T) text;
+        }
+        if (type == Integer.class || type == int.class) {
+            try {
+                return (T) Integer.valueOf(text);
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        if (type == Double.class || type == double.class) {
+            try {
+                return (T) Double.valueOf(text);
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        if (type == Boolean.class || type == boolean.class) {
+            return (T) Boolean.valueOf(text);
+        }
+        return null;
+    }
+}

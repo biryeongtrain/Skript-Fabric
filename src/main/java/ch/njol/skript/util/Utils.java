@@ -1,0 +1,37 @@
+package ch.njol.skript.util;
+
+public final class Utils {
+
+    private Utils() {
+    }
+
+    public static Class<?> getSuperType(Class<?>... types) {
+        if (types == null || types.length == 0) {
+            return Object.class;
+        }
+        Class<?> candidate = types[0] == null ? Object.class : types[0];
+        for (int i = 1; i < types.length; i++) {
+            Class<?> current = types[i];
+            if (current == null) {
+                return Object.class;
+            }
+            if (candidate.isAssignableFrom(current)) {
+                continue;
+            }
+            if (current.isAssignableFrom(candidate)) {
+                candidate = current;
+                continue;
+            }
+            return Object.class;
+        }
+        return candidate;
+    }
+
+    public static Class<?> getSuperType(Class<?> first, Class<?> second) {
+        return getSuperType(new Class<?>[]{first, second});
+    }
+
+    public static Class<?> getComponentType(Class<?> type) {
+        return type != null && type.isArray() ? type.getComponentType() : type;
+    }
+}
