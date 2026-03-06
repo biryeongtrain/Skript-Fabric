@@ -10,7 +10,14 @@ import ch.njol.skript.Skript;
 import ch.njol.skript.config.SectionNode;
 import ch.njol.skript.config.SimpleNode;
 import ch.njol.skript.lang.SkriptParser.ParseResult;
+import ch.njol.skript.lang.function.Function;
+import ch.njol.skript.lang.function.FunctionEvent;
+import ch.njol.skript.lang.function.FunctionRegistry;
+import ch.njol.skript.lang.function.Functions;
+import ch.njol.skript.lang.function.Parameter;
+import ch.njol.skript.lang.function.Signature;
 import ch.njol.skript.lang.parser.ParserInstance;
+import ch.njol.skript.registrations.Classes;
 import java.util.List;
 import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,6 +30,8 @@ class SkriptParserRegistryTest {
     @BeforeEach
     void resetRegistry() {
         Skript.instance().syntaxRegistry().clearAll();
+        FunctionRegistry.getRegistry().clear();
+        Functions.clear();
         TestEffect.initCalls = 0;
         TestStructure.initCalls = 0;
         TestEvent.initCalls = 0;
@@ -45,6 +54,27 @@ class SkriptParserRegistryTest {
     void nonMatchingEffectReturnsNull() {
         Skript.registerEffect(TestEffect.class, "ping");
         assertNull(Statement.parse("pong", null));
+    }
+
+    @Test
+    void statementParseRecognisesFunctionCalls() {
+        registerEchoFunction();
+
+        Statement parsed = Statement.parse("echo(\"abc\")", "failed");
+
+        assertNotNull(parsed);
+        assertInstanceOf(ch.njol.skript.lang.function.EffFunctionCall.class, parsed);
+    }
+
+    @Test
+    void statementParseRejectsFunctionCallsAsSectionsWithoutOwner() {
+        registerEchoFunction();
+
+        SectionNode node = new SectionNode("echo(\"abc\"):");
+
+        Statement parsed = Statement.parse("echo(\"abc\")", null, node, List.of());
+
+        assertNull(parsed);
     }
 
     @Test
@@ -208,5 +238,30 @@ class SkriptParserRegistryTest {
         public String toString(@Nullable org.skriptlang.skript.lang.event.SkriptEvent event, boolean debug) {
             return "node aware effect";
         }
+    }
+
+    private static void registerEchoFunction() {
+        Signature<String> signature = new Signature<>(
+                null,
+                "echo",
+                new Parameter[]{new Parameter<>("value", Classes.getSuperClassInfo(String.class), true, null)},
+                false,
+                Classes.getSuperClassInfo(String.class),
+                true
+        );
+        Functions.register(new Function<>(signature) {
+            @Override
+            public String[] execute(FunctionEvent<?> event, Object[][] params) {
+                if (params.length == 0 || params[0] == null || params[0].length == 0) {
+                    return new String[0];
+                }
+                return new String[]{String.valueOf(params[0][0])};
+            }
+
+            @Override
+            public boolean resetReturnValue() {
+                return true;
+            }
+        });
     }
 }

@@ -26,8 +26,7 @@ public class EffFunctionCall extends Effect {
             script = current.getConfig().getFileName();
         }
         FunctionReference<?> function = FunctionReference.parse(line, script, null);
-        if (function != null) {
-            function.validateFunction(true);
+        if (function != null && function.validateFunction(true)) {
             return new EffFunctionCall(function);
         }
         return null;
