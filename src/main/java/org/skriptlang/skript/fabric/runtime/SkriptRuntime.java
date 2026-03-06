@@ -5,6 +5,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.server.MinecraftServer;
 import org.skriptlang.skript.core.runtime.SkriptCoreRuntime;
 import org.skriptlang.skript.core.script.CoreScriptLoader;
+import org.skriptlang.skript.fabric.api.SkriptFabricApi;
 import org.skriptlang.skript.fabric.event.SkriptEventDispatcher;
 import org.skriptlang.skript.fabric.event.StimuliEventBridge;
 import org.slf4j.Logger;
@@ -20,6 +21,7 @@ public final class SkriptRuntime {
     public SkriptRuntime(Logger logger) {
         this.logger = logger;
         this.coreRuntime = new SkriptCoreRuntime();
+        SkriptFabricApi.bindCoreRuntime(this.coreRuntime);
         this.scriptLoader = new CoreScriptLoader();
         registerBuiltinEvents();
         SkriptEventDispatcher dispatcher = new SkriptEventDispatcher(coreRuntime);

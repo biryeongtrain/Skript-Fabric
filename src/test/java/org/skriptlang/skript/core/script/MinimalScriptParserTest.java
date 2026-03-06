@@ -53,6 +53,25 @@ class MinimalScriptParserTest {
     }
 
     @Test
+    void parsesDynamicallyRegisteredEventAlias() {
+        eventRegistry.registerEvent("addon:my_custom_event", "my custom event");
+
+        List<ParsedScriptTrigger> triggers = parser.parse(
+                "test.sk",
+                List.of(
+                        "on my custom event:",
+                        "\tallow event"
+                ),
+                eventRegistry::resolveAlias
+        );
+
+        assertEquals(1, triggers.size());
+        ParsedScriptTrigger trigger = triggers.getFirst();
+        assertEquals(new CoreEventKey("addon:my_custom_event"), trigger.eventKey());
+        assertEquals(CoreEventResult.ALLOW, trigger.result());
+    }
+
+    @Test
     void parsesSendActionText() {
         List<ParsedScriptTrigger> triggers = parser.parse(
                 "test.sk",

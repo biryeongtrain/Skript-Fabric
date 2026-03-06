@@ -48,6 +48,9 @@ Last updated: 2026-03-06
   - Event dispatch now keyed by `CoreEventKey` string ids (e.g. `fabric:block_break`)
   - Script parser resolves `on ...:` headers through runtime alias registry (`CoreEventRegistry`)
   - New event aliases can be registered without editing parser enum code
+- Added external registration API for other mods:
+  - `org.skriptlang.skript.fabric.api.SkriptFabricApi`
+  - supports `registerEvent(...)`, `registerTrigger(...)`, `resolveEventAlias(...)`
 - Runtime now loads `.sk` files from `config/skript-fabric/scripts` on server start and registers parsed triggers.
 - Minimal parser currently supports `on ...:` headers for core MVP events and action lines:
   - `cancel event` -> `DENY`
@@ -56,6 +59,7 @@ Last updated: 2026-03-06
   - `send "text"` (and unquoted fallback) is parsed and sent to the event player context.
 - Added initial unit tests for core trigger dispatch ordering and pass-through behavior.
 - Added parser unit tests for known/unknown header handling.
+- Added parser test for dynamically registered custom event alias.
 
 ## Why this shape first
 - Preserves a clean seam between:
