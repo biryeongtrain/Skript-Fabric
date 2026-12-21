@@ -7,13 +7,13 @@ import java.lang.ref.Reference;
 import java.lang.ref.WeakReference;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.skriptlang.skript.lang.event.SkriptEvent;
 import org.skriptlang.skript.lang.script.Script;
 import org.skriptlang.skript.util.Validated;
-import org.skriptlang.skript.lang.event.SkriptEvent;
 
 /**
  * Partial reference to a function that can be validated/resolved lazily.
@@ -24,12 +24,10 @@ public class DynamicFunctionReference<Result> implements AnyNamed, Validated {
     private final @Nullable Script source;
     private final Reference<Function<? extends Result>> function;
     private final @Nullable Signature<? extends Result> signature;
-    private final Map<Input, Expression<?>> checkedInputs = new HashMap<>();
-    private final boolean resolved;
+    private final Map<List<ArgumentType>, Parameter<?>[]> checkedInputs = new HashMap<>();
     private boolean valid = true;
 
     public DynamicFunctionReference(Function<? extends Result> function) {
-        this.resolved = true;
         this.function = new WeakReference<>(function);
         this.name = function.getName();
         this.signature = function.getSignature();
@@ -49,7 +47,6 @@ public class DynamicFunctionReference<Result> implements AnyNamed, Validated {
         } else {
             function = (Function<? extends Result>) Functions.getFunction(name, null);
         }
-        this.resolved = function != null;
         this.function = new WeakReference<>(function);
         this.signature = function != null ? function.getSignature() : null;
         this.source = source;
@@ -65,14 +62,14 @@ public class DynamicFunctionReference<Result> implements AnyNamed, Validated {
     }
 
     public boolean isSingle(Expression<?>... arguments) {
-        if (!resolved || signature == null) {
+        if (signature == null) {
             return true;
         }
         return signature.isSingle();
     }
 
     public @Nullable Class<?> getReturnType(Expression<?>... arguments) {
-        if (!resolved || signature == null) {
+        if (signature == null) {
             return Object.class;
         }
         return signature.returnType();
@@ -101,7 +98,9 @@ public class DynamicFunctionReference<Result> implements AnyNamed, Validated {
 
     @Override
     public boolean valid() {
-        return resolved && valid && function.get() != null && (source == null || source.valid());
+        Function<?> bound = function.get();
+        return valid && bound != null && (source == null || source.valid())
+                && FunctionRegistry.getRegistry().isRegistered(bound);
     }
 
     @Override
@@ -118,42 +117,40 @@ public class DynamicFunctionReference<Result> implements AnyNamed, Validated {
     }
 
     public @Nullable Expression<?> validate(Input input) {
-        if (checkedInputs.containsKey(input)) {
-            return checkedInputs.get(input);
-        }
-        checkedInputs.put(input, null);
-        if (signature == null) {
+        if (signature == null || !valid()) {
             return null;
         }
-        boolean varArgs = signature.getMaxParameters() == 1 && !signature.getParameter(0).isSingle();
-        Expression<?>[] inputParameters = input.parameters();
-
-        if (inputParameters.length > signature.getMaxParameters() && !varArgs) {
+        Parameter<?>[] targets = checkedInputs.computeIfAbsent(input.types, this::conversionTargets);
+        if (targets == null) {
             return null;
         }
-        if (inputParameters.length < signature.getMinParameters()) {
-            return null;
-        }
-        Expression<?>[] checked = new Expression[inputParameters.length];
-        for (int i = 0; i < inputParameters.length; i++) {
-            Parameter<?> parameter = signature.getParameters()[varArgs ? 0 : i];
-            Class<?> target = component(parameter.type());
-            Expression<?> expression = inputParameters[i].getConvertedExpression(target);
-            if (expression == null) {
+        Expression<?>[] checked = new Expression<?>[targets.length];
+        for (int i = 0; i < targets.length; i++) {
+            Parameter<?> target = targets[i];
+            Expression<?> converted = input.parameters[i].getConvertedExpression(target.getType().getC());
+            if (converted == null || (target.isSingle() && !converted.isSingle())) {
                 return null;
             }
-            if (parameter.isSingle() && !expression.isSingle()) {
-                return null;
-            }
-            checked[i] = expression;
+            checked[i] = converted;
         }
-        ExpressionList<?> result = new ExpressionList<>(checked, Object.class, true);
-        checkedInputs.put(input, result);
-        return result;
+        return new ExpressionList<>(checked, Object.class, true);
     }
 
-    private static Class<?> component(Class<?> type) {
-        return type.isArray() ? type.getComponentType() : type;
+    private Parameter<?> @Nullable [] conversionTargets(List<ArgumentType> types) {
+        Parameter<?>[] parameters = signature.getParameters();
+        boolean varArgs = parameters.length == 1 && !parameters[0].isSingle();
+        if (types.size() < signature.getMinParameters() || (!varArgs && types.size() > parameters.length)) {
+            return null;
+        }
+        Parameter<?>[] targets = new Parameter<?>[types.size()];
+        for (int i = 0; i < targets.length; i++) {
+            Parameter<?> target = parameters[varArgs ? 0 : i];
+            if (target.isSingle() && !types.get(i).single()) {
+                return null;
+            }
+            targets[i] = target;
+        }
+        return targets;
     }
 
     public static @Nullable DynamicFunctionReference<?> parseFunction(String name) {
@@ -181,20 +178,18 @@ public class DynamicFunctionReference<Result> implements AnyNamed, Validated {
         return reference.valid() ? reference : null;
     }
 
+    private record ArgumentType(Class<?> type, boolean single) {
+    }
+
     public static final class Input {
-        private final Class<?>[] types;
-        private final transient Expression<?>[] parameters;
+        private final List<ArgumentType> types;
+        private final Expression<?>[] parameters;
 
         public Input(Expression<?>... parameters) {
-            this.parameters = parameters;
-            this.types = new Class<?>[parameters.length];
-            for (int i = 0; i < parameters.length; i++) {
-                types[i] = parameters[i].getReturnType();
-            }
-        }
-
-        private Expression<?>[] parameters() {
-            return parameters;
+            this.parameters = parameters.clone();
+            this.types = Arrays.stream(this.parameters)
+                    .map(parameter -> new ArgumentType(parameter.getReturnType(), parameter.isSingle()))
+                    .toList();
         }
 
         @Override
@@ -205,12 +200,12 @@ public class DynamicFunctionReference<Result> implements AnyNamed, Validated {
             if (!(object instanceof Input input)) {
                 return false;
             }
-            return Arrays.equals(types, input.types);
+            return types.equals(input.types);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(Arrays.hashCode(types));
+            return types.hashCode();
         }
     }
 }

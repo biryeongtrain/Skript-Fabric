@@ -55,19 +55,22 @@ public class ExprFunctionCall<T> extends SimpleExpression<T> implements KeyProvi
 
     @Override
     protected T @Nullable [] get(SkriptEvent event) {
-        Object execute = reference.execute(event);
+        cache.remove(event);
         Object[] values;
-        if (execute == null) {
-            values = new Object[0];
-        } else if (!execute.getClass().isArray()) {
-            values = new Object[]{execute};
-        } else {
-            values = (Object[]) execute;
-        }
-
-        String[] keys = reference.function() != null ? reference.function().returnedKeys() : null;
-        if (reference.function() != null) {
-            reference.function().resetReturnValue();
+        String[] keys;
+        try {
+            values = reference.execute(event);
+            if (values == null) {
+                values = new Object[0];
+            }
+            Function<?> function = reference.function();
+            String[] returned = function == null ? null : function.returnedKeys();
+            keys = returned == null ? null : returned.clone();
+        } finally {
+            Function<?> function = reference.function();
+            if (function != null) {
+                function.resetReturnValue();
+            }
         }
 
         @SuppressWarnings("unchecked")

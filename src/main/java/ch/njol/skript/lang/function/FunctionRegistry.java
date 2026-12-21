@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -26,23 +25,20 @@ import org.skriptlang.skript.util.Registry;
 public final class FunctionRegistry implements Registry<Function<?>> {
 
     private static final Pattern FUNCTION_NAME_PATTERN = Pattern.compile(Functions.functionNamePattern);
-    private static FunctionRegistry registry;
+    private static final FunctionRegistry REGISTRY = new FunctionRegistry();
 
     public static FunctionRegistry getRegistry() {
-        if (registry == null) {
-            registry = new FunctionRegistry();
-        }
-        return registry;
+        return REGISTRY;
     }
 
     private final NamespaceIdentifier globalNamespace = new NamespaceIdentifier(null);
-    private final Map<NamespaceIdentifier, NamespaceData> namespaces = new ConcurrentHashMap<>();
+    private final Map<NamespaceIdentifier, NamespaceData> namespaces = new HashMap<>();
 
     private FunctionRegistry() {
     }
 
     @Override
-    public @Unmodifiable @NotNull Collection<Function<?>> elements() {
+    public synchronized @Unmodifiable @NotNull Collection<Function<?>> elements() {
         Set<Function<?>> functions = new HashSet<>();
         for (NamespaceData data : namespaces.values()) {
             functions.addAll(data.functions.values());
@@ -50,78 +46,113 @@ public final class FunctionRegistry implements Registry<Function<?>> {
         return Collections.unmodifiableSet(functions);
     }
 
-    public void clear() {
+    public synchronized void clear() {
         namespaces.clear();
     }
 
-    public void remove(@NotNull Signature<?> signature) {
+    public synchronized void remove(@NotNull Signature<?> signature) {
         Objects.requireNonNull(signature, "signature");
         NamespaceIdentifier namespaceId = namespaceId(signature.isLocal() ? signature.namespace() : null);
-        FunctionIdentifier identifier = FunctionIdentifier.of(signature);
+        FunctionIdentifier identifier = signature.identifier;
         NamespaceData data = namespaces.get(namespaceId);
-        if (data == null) {
+        if (data == null || data.signatures.get(identifier) != signature) {
             return;
         }
-        synchronized (data) {
-            data.signatures.remove(identifier);
-            data.functions.remove(identifier);
-            Set<FunctionIdentifier> identifiersWithName = data.identifiers.get(identifier.name);
-            if (identifiersWithName != null) {
-                identifiersWithName.remove(identifier);
-                if (identifiersWithName.isEmpty()) {
-                    data.identifiers.remove(identifier.name);
-                }
-            }
-            if (data.signatures.isEmpty() && data.functions.isEmpty() && data.identifiers.isEmpty()) {
-                namespaces.remove(namespaceId);
-            }
+        data.signatures.remove(identifier);
+        data.functions.remove(identifier);
+        Set<FunctionIdentifier> identifiers = data.identifiers.get(identifier.name);
+        identifiers.remove(identifier);
+        if (identifiers.isEmpty()) {
+            data.identifiers.remove(identifier.name);
+        }
+        if (data.signatures.isEmpty()) {
+            namespaces.remove(namespaceId);
         }
     }
 
-    public void register(@Nullable String namespace, @NotNull Signature<?> signature) {
+    synchronized List<Signature<?>> removeScript(String script) {
+        List<Signature<?>> removed = new ArrayList<>();
+        for (NamespaceData data : namespaces.values()) {
+            for (Signature<?> signature : data.signatures.values()) {
+                if (script.equals(signature.namespace())) {
+                    removed.add(signature);
+                }
+            }
+        }
+        removed.forEach(this::remove);
+        return removed;
+    }
+
+    synchronized boolean isDeclared(Signature<?> signature) {
+        NamespaceIdentifier namespace = namespaceId(signature.isLocal() ? signature.namespace() : null);
+        return getExactSignature(namespace, signature.identifier) != null;
+    }
+
+    synchronized @Nullable Function<?> implementation(Signature<?> declaration) {
+        NamespaceIdentifier namespace = namespaceId(declaration.isLocal() ? declaration.namespace() : null);
+        FunctionIdentifier id = declaration.identifier;
+        return getExactSignature(namespace, id) == declaration ? getExactFunction(namespace, id) : null;
+    }
+
+    synchronized boolean isRegistered(Function<?> function) {
+        Signature<?> signature = function.getSignature();
+        NamespaceIdentifier namespace = namespaceId(signature.isLocal() ? signature.namespace() : null);
+        return getExactFunction(namespace, signature.identifier) == function;
+    }
+
+    public synchronized void register(@Nullable String namespace, @NotNull Signature<?> signature) {
         Objects.requireNonNull(signature, "signature");
         validateLocality(namespace, signature.isLocal(), "signature");
         NamespaceIdentifier namespaceId = namespaceId(namespace);
         NamespaceData data = namespaces.computeIfAbsent(namespaceId, ignored -> new NamespaceData());
-        FunctionIdentifier identifier = FunctionIdentifier.of(signature);
-
-        synchronized (data) {
-            Set<FunctionIdentifier> identifiersWithName = data.identifiers.computeIfAbsent(identifier.name, ignored -> new HashSet<>());
-            if (!identifiersWithName.add(identifier)) {
-                alreadyRegisteredError(signature.getName(), identifier, namespaceId);
-            }
-            Signature<?> previous = data.signatures.putIfAbsent(identifier, signature);
-            if (previous != null) {
-                alreadyRegisteredError(signature.getName(), identifier, namespaceId);
-            }
+        FunctionIdentifier identifier = signature.identifier;
+        if (data.signatures.putIfAbsent(identifier, signature) != null) {
+            alreadyRegisteredError(signature.getName(), identifier, namespaceId);
         }
+        data.identifiers.computeIfAbsent(identifier.name, ignored -> new HashSet<>()).add(identifier);
         Skript.debug("Registered function signature: " + signature);
     }
 
-    public void register(@Nullable String namespace, @NotNull Function<?> function) {
+    public synchronized void register(@Nullable String namespace, @NotNull Function<?> function) {
         Objects.requireNonNull(function, "function");
         Signature<?> signature = function.getSignature();
         validateLocality(namespace, signature.isLocal(), "function");
-
         if (!FUNCTION_NAME_PATTERN.matcher(function.getName()).matches()) {
             throw new SkriptAPIException("Invalid function name '" + function.getName() + "'");
         }
 
         NamespaceIdentifier namespaceId = namespaceId(namespace);
-        FunctionIdentifier identifier = FunctionIdentifier.of(signature);
-        if (!signatureExists(namespaceId, identifier)) {
+        FunctionIdentifier identifier = signature.identifier;
+        Signature<?> declaration = getExactSignature(namespaceId, identifier);
+        if (declaration == null) {
             register(namespace, signature);
+        } else if (declaration != signature && !compatible(declaration, signature)) {
+            throw new SkriptAPIException("Function implementation does not match declaration: " + declaration);
         }
 
-        NamespaceData data = namespaces.computeIfAbsent(namespaceId, ignored -> new NamespaceData());
-        Function<?> previous = data.functions.putIfAbsent(identifier, function);
-        if (previous != null) {
+        NamespaceData data = namespaces.get(namespaceId);
+        if (data.functions.putIfAbsent(identifier, function) != null) {
             alreadyRegisteredError(function.getName(), identifier, namespaceId);
         }
         Skript.debug("Registered function implementation: " + function);
     }
 
-    public Retrieval<Signature<?>> getExactSignature(@Nullable String namespace, String name, Class<?>... args) {
+    private static boolean compatible(Signature<?> declaration, Signature<?> implementation) {
+        if (declaration.returnType() != implementation.returnType()
+                || declaration.isSingle() != implementation.isSingle()) {
+            return false;
+        }
+        Parameter<?>[] declared = declaration.getParameters();
+        Parameter<?>[] actual = implementation.getParameters();
+        for (int i = 0; i < declared.length; i++) {
+            if (declared[i].isOptional() != actual[i].isOptional()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public synchronized Retrieval<Signature<?>> getExactSignature(@Nullable String namespace, String name, Class<?>... args) {
         NamespaceIdentifier namespaceId = namespaceId(namespace);
         FunctionIdentifier identifier = new FunctionIdentifier(name, args.length, Arrays.copyOf(args, args.length));
 
@@ -138,77 +169,49 @@ public final class FunctionRegistry implements Registry<Function<?>> {
         return new Retrieval<>(RetrievalResult.NOT_REGISTERED, null, null);
     }
 
-    public Retrieval<Signature<?>> getSignature(@Nullable String namespace, String name, Class<?>... args) {
-        List<Signature<?>> candidates = new ArrayList<>();
-        collectMatchingSignatures(candidates, namespaceId(namespace), name, args);
-        if (namespace != null) {
-            collectMatchingSignatures(candidates, globalNamespace, name, args);
-        }
-        return resolveRetrieval(candidates);
+    public synchronized Retrieval<Signature<?>> getSignature(@Nullable String namespace, String name, Class<?>... args) {
+        return lookup(namespace, name, args, data -> data.signatures);
     }
 
-    public Retrieval<Function<?>> getExactFunction(@Nullable String namespace, String name, Class<?>... args) {
+    public synchronized Retrieval<Function<?>> getExactFunction(@Nullable String namespace, String name, Class<?>... args) {
         NamespaceIdentifier namespaceId = namespaceId(namespace);
         FunctionIdentifier identifier = new FunctionIdentifier(name, args.length, Arrays.copyOf(args, args.length));
 
-        Function<?> local = getExactFunction(namespaceId, identifier);
-        if (local != null) {
-            return new Retrieval<>(RetrievalResult.EXACT, local, null);
+        Function<?> function = getExactFunction(namespaceId, identifier);
+        if (namespace != null && getExactSignature(namespaceId, identifier) == null) {
+            function = getExactFunction(globalNamespace, identifier);
         }
-        if (namespace != null) {
-            Function<?> global = getExactFunction(globalNamespace, identifier);
-            if (global != null) {
-                return new Retrieval<>(RetrievalResult.EXACT, global, null);
-            }
-        }
-        return new Retrieval<>(RetrievalResult.NOT_REGISTERED, null, null);
+        return new Retrieval<>(function == null ? RetrievalResult.NOT_REGISTERED : RetrievalResult.EXACT, function, null);
     }
 
-    public Retrieval<Function<?>> getFunction(@Nullable String namespace, String name, Class<?>... args) {
-        List<Function<?>> candidates = new ArrayList<>();
-        collectMatchingFunctions(candidates, namespaceId(namespace), name, args);
-        if (namespace != null) {
-            collectMatchingFunctions(candidates, globalNamespace, name, args);
-        }
+    public synchronized Retrieval<Function<?>> getFunction(@Nullable String namespace, String name, Class<?>... args) {
+        return lookup(namespace, name, args, data -> data.functions);
+    }
+
+    private <T> Retrieval<T> lookup(@Nullable String namespace, String name, Class<?>[] args,
+            java.util.function.Function<NamespaceData, Map<FunctionIdentifier, T>> entries) {
+        List<T> candidates = new ArrayList<>();
+        NamespaceData local = namespace == null ? null : namespaces.get(namespaceId(namespace));
+        collectMatching(candidates, local, null, name, args, entries);
+        collectMatching(candidates, namespaces.get(globalNamespace), local, name, args, entries);
         return resolveRetrieval(candidates);
     }
 
-    private void collectMatchingSignatures(List<Signature<?>> candidates, NamespaceIdentifier namespace, String name, Class<?>[] args) {
-        NamespaceData data = namespaces.get(namespace);
+    private static <T> void collectMatching(List<T> candidates, @Nullable NamespaceData data,
+            @Nullable NamespaceData local, String name, Class<?>[] args,
+            java.util.function.Function<NamespaceData, Map<FunctionIdentifier, T>> entries) {
         if (data == null) {
             return;
         }
-        Set<FunctionIdentifier> identifiers = data.identifiers.get(name);
-        if (identifiers == null) {
-            return;
-        }
-        for (FunctionIdentifier identifier : identifiers) {
-            if (!matches(args, identifier)) {
+        Map<FunctionIdentifier, T> values = entries.apply(data);
+        for (FunctionIdentifier identifier : data.identifiers.getOrDefault(name, Set.of())) {
+            // A local declaration shadows only this overload, even before its body is loaded.
+            if (local != null && local.signatures.containsKey(identifier)) {
                 continue;
             }
-            Signature<?> signature = data.signatures.get(identifier);
-            if (signature != null) {
-                candidates.add(signature);
-            }
-        }
-    }
-
-    private void collectMatchingFunctions(List<Function<?>> candidates, NamespaceIdentifier namespace, String name, Class<?>[] args) {
-        NamespaceData data = namespaces.get(namespace);
-        if (data == null) {
-            return;
-        }
-        Set<FunctionIdentifier> identifiers = data.identifiers.get(name);
-        if (identifiers == null) {
-            return;
-        }
-        for (FunctionIdentifier identifier : identifiers) {
-            if (!matches(args, identifier)) {
-                continue;
-            }
-            Function<?> function = data.functions.get(identifier);
-            if (function != null) {
-                candidates.add(function);
+            T candidate = values.get(identifier);
+            if (candidate != null && matches(args, identifier)) {
+                candidates.add(candidate);
             }
         }
     }
@@ -244,11 +247,6 @@ public final class FunctionRegistry implements Registry<Function<?>> {
         return data == null ? null : data.functions.get(identifier);
     }
 
-    private boolean signatureExists(@NotNull NamespaceIdentifier namespace, @NotNull FunctionIdentifier identifier) {
-        NamespaceData data = namespaces.get(namespace);
-        return data != null && data.signatures.containsKey(identifier);
-    }
-
     private static boolean matches(Class<?>[] provided, FunctionIdentifier expected) {
         if (expected.args.length == 1 && expected.args[0].isArray()) {
             if (provided.length < expected.minArgCount) {
@@ -267,6 +265,9 @@ public final class FunctionRegistry implements Registry<Function<?>> {
             return false;
         }
         for (int i = 0; i < provided.length; i++) {
+            if (provided[i] != null && provided[i].isArray() && !expected.args[i].isArray()) {
+                return false;
+            }
             Class<?> from = component(provided[i]);
             Class<?> to = component(expected.args[i]);
             if (from == null || to == null) {
@@ -358,7 +359,7 @@ public final class FunctionRegistry implements Registry<Function<?>> {
 
     static final class FunctionIdentifier {
         private final String name;
-        private final int minArgCount;
+        final int minArgCount;
         private final Class<?>[] args;
 
         private FunctionIdentifier(String name, int minArgCount, Class<?>[] args) {
@@ -367,11 +368,18 @@ public final class FunctionRegistry implements Registry<Function<?>> {
             this.args = args;
         }
 
-        static FunctionIdentifier of(Signature<?> signature) {
-            Class<?>[] args = Arrays.stream(signature.getParameters())
-                    .map(Parameter::type)
-                    .toArray(Class[]::new);
-            return new FunctionIdentifier(signature.getName(), signature.getMinParameters(), args);
+        FunctionIdentifier(String name, Collection<Parameter<?>> parameters) {
+            this.name = name;
+            this.args = new Class<?>[parameters.size()];
+            int required = 0;
+            int index = 0;
+            for (Parameter<?> parameter : parameters) {
+                args[index++] = parameter.type();
+                if (!parameter.isOptional()) {
+                    required = index;
+                }
+            }
+            this.minArgCount = required;
         }
 
         @Override

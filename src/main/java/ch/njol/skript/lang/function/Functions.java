@@ -2,10 +2,12 @@ package ch.njol.skript.lang.function;
 
 import ch.njol.skript.Skript;
 import ch.njol.skript.SkriptAPIException;
+import com.google.common.collect.LinkedHashMultimap;
+import com.google.common.collect.SetMultimap;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import org.jetbrains.annotations.Nullable;
 
@@ -21,7 +23,7 @@ public abstract class Functions {
 
     private static final Map<Namespace.Key, Namespace> namespaces = new HashMap<>();
     private static final Namespace javaNamespace;
-    private static final Map<String, Namespace> globalFunctions = new HashMap<>();
+    private static final SetMultimap<String, Namespace> globalFunctions = LinkedHashMultimap.create();
     private static final Collection<FunctionReference<?>> toValidate = new ArrayList<>();
 
     public static boolean callFunctionEvents = false;
@@ -39,58 +41,50 @@ public abstract class Functions {
         if (!name.matches(functionNamePattern)) {
             throw new SkriptAPIException("Invalid function name '" + name + "'");
         }
-        javaNamespace.addSignature(function.getSignature());
+        Signature<?> signature = function.getSignature();
+        FunctionRegistry registry = FunctionRegistry.getRegistry();
+        if (registry.isDeclared(signature)) {
+            throw new SkriptAPIException("Function overload already registered: " + signature);
+        }
+        registry.register(null, function);
         javaNamespace.addFunction(function);
         globalFunctions.put(name, javaNamespace);
-        FunctionRegistry.getRegistry().register(null, function);
         return function;
     }
 
     public static @Nullable Signature<?> registerSignature(Signature<?> signature) {
-        Parameter<?>[] parameters = signature.getParameters();
-        Class<?>[] types = new Class<?>[parameters.length];
-        for (int i = 0; i < parameters.length; i++) {
-            types[i] = parameters[i].type();
-        }
-        FunctionRegistry.Retrieval<Signature<?>> existing = FunctionRegistry.getRegistry()
-                .getExactSignature(signature.namespace(), signature.getName(), types);
-        if (existing.result() == FunctionRegistry.RetrievalResult.EXACT
-                && existing.retrieved() != null
-                && existing.retrieved().isLocal() == signature.isLocal()) {
+        FunctionRegistry registry = FunctionRegistry.getRegistry();
+        if (registry.isDeclared(signature)) {
             return null;
         }
-
+        registry.register(signature.isLocal() ? signature.namespace() : null, signature);
         Namespace.Key namespaceKey = new Namespace.Key(Namespace.Origin.SCRIPT, signature.namespace());
         Namespace namespace = namespaces.computeIfAbsent(namespaceKey, ignored -> new Namespace());
-        if (namespace.getSignature(signature.getName()) == null) {
-            namespace.addSignature(signature);
-        }
+        namespace.addSignature(signature);
         if (!signature.isLocal()) {
             globalFunctions.put(signature.getName(), namespace);
-        }
-        FunctionRegistry registry = FunctionRegistry.getRegistry();
-        if (signature.isLocal()) {
-            registry.register(signature.namespace(), signature);
-        } else {
-            registry.register(null, signature);
         }
         return signature;
     }
 
     public static @Nullable Function<?> getGlobalFunction(String name) {
-        Namespace namespace = globalFunctions.get(name);
-        if (namespace == null) {
-            return null;
+        for (Namespace namespace : globalFunctions.get(name)) {
+            Function<?> function = namespace.getFunction(name, false);
+            if (function != null) {
+                return function;
+            }
         }
-        return namespace.getFunction(name, false);
+        return null;
     }
 
     public static @Nullable Signature<?> getGlobalSignature(String name) {
-        Namespace namespace = globalFunctions.get(name);
-        if (namespace == null) {
-            return null;
+        for (Namespace namespace : globalFunctions.get(name)) {
+            Signature<?> signature = namespace.getSignature(name, false);
+            if (signature != null) {
+                return signature;
+            }
         }
-        return namespace.getSignature(name, false);
+        return null;
     }
 
     public static @Nullable Function<?> getLocalFunction(String name, String script) {
@@ -134,51 +128,50 @@ public abstract class Functions {
     }
 
     public static boolean unregisterSignature(Signature<?> signature) {
-        Namespace namespace = signature.isLocal()
-                ? getScriptNamespace(signature.namespace())
-                : globalFunctions.get(signature.getName());
-        if (namespace == null) {
+        FunctionRegistry.getRegistry().remove(signature);
+        Namespace namespace = getScriptNamespace(signature.namespace());
+        if (namespace != null && namespace.removeSignature(signature)) {
+            if (namespace.isEmpty()) {
+                namespaces.remove(new Namespace.Key(Namespace.Origin.SCRIPT, signature.namespace()));
+            }
+        } else if (javaNamespace.removeSignature(signature)) {
+            namespace = javaNamespace;
+        } else {
             return false;
         }
-        return namespace.removeSignature(signature);
+        if (!signature.isLocal() && namespace.getSignature(signature.getName(), false) == null) {
+            globalFunctions.remove(signature.getName(), namespace);
+        }
+        return true;
     }
 
     public static int clearFunctions(String script) {
         Namespace namespace = namespaces.remove(new Namespace.Key(Namespace.Origin.SCRIPT, script));
-        if (namespace == null) {
-            return 0;
+        List<Signature<?>> removed = FunctionRegistry.getRegistry().removeScript(script);
+        if (namespace != null) {
+            globalFunctions.values().removeIf(candidate -> candidate == namespace);
+            namespace.clear();
         }
-        globalFunctions.values().removeIf(candidate -> candidate == namespace);
-        for (Signature<?> signature : namespace.getSignatures()) {
-            for (Object call : signature.calls()) {
-                if (call instanceof FunctionReference<?> reference && !script.equals(reference.namespace())) {
-                    toValidate.add(reference);
-                }
+        for (Signature<?> signature : removed) {
+            if (javaNamespace.removeSignature(signature) && javaNamespace.getSignature(signature.getName(), false) == null) {
+                globalFunctions.remove(signature.getName(), javaNamespace);
             }
         }
-        return namespace.getSignatures().size();
+        for (Signature<?> signature : removed) {
+            queueCalls(signature, script);
+        }
+        return removed.size();
     }
 
     public static void unregisterFunction(Signature<?> signature) {
-        FunctionRegistry.getRegistry().remove(signature);
-        Iterator<Namespace> iterator = namespaces.values().iterator();
-        while (iterator.hasNext()) {
-            Namespace namespace = iterator.next();
-            if (!namespace.removeSignature(signature)) {
-                continue;
-            }
-            if (!signature.isLocal()) {
-                globalFunctions.remove(signature.getName());
-            }
-            if (namespace.getSignatures().isEmpty()) {
-                iterator.remove();
-            }
-            break;
-        }
+        unregisterSignature(signature);
+        queueCalls(signature, null);
+    }
+
+    private static void queueCalls(Signature<?> signature, @Nullable String unloadingScript) {
         for (Object call : signature.calls()) {
             if (call instanceof FunctionReference<?> reference
-                    && signature.namespace() != null
-                    && !signature.namespace().equals(reference.namespace())) {
+                    && (unloadingScript == null || !unloadingScript.equals(reference.namespace()))) {
                 toValidate.add(reference);
             }
         }
@@ -199,8 +192,7 @@ public abstract class Functions {
         namespaces.clear();
         globalFunctions.clear();
         toValidate.clear();
-        javaNamespace.signatures.clear();
-        javaNamespace.functions.clear();
+        javaNamespace.clear();
         FunctionRegistry.getRegistry().clear();
         namespaces.put(new Namespace.Key(Namespace.Origin.JAVA, "unknown"), javaNamespace);
     }

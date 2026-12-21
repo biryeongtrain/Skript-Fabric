@@ -1,9 +1,10 @@
 package ch.njol.skript.lang.function;
 
 import java.util.Collection;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Stream;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -59,40 +60,30 @@ public class Namespace {
         }
     }
 
-    private static final class Info {
-
-        private final String name;
-        private final boolean local;
-
-        private Info(String name, boolean local) {
-            this.name = name;
-            this.local = local;
-        }
-
-        @Override
-        public int hashCode() {
-            int result = name.hashCode();
-            result = 31 * result + (local ? 1 : 0);
-            return result;
-        }
-
-        @Override
-        public boolean equals(Object object) {
-            if (this == object) {
-                return true;
-            }
-            if (!(object instanceof Info other)) {
-                return false;
-            }
-            return local == other.local && name.equals(other.name);
+    private record Info(String name, boolean local) {
+        static Info of(Signature<?> signature) {
+            return new Info(signature.getName(), signature.isLocal());
         }
     }
 
-    final Map<Info, Signature<?>> signatures = new HashMap<>();
-    final Map<Info, Function<?>> functions = new HashMap<>();
+    private static final class Entry {
+        final Signature<?> signature;
+        @Nullable Function<?> function;
+
+        Entry(Signature<?> signature) {
+            this.signature = signature;
+        }
+    }
+
+    // Name-only lookups prefer the first registered overload still present.
+    private final Map<Info, Map<FunctionRegistry.FunctionIdentifier, Entry>> overloads = new LinkedHashMap<>();
+
+    private Stream<Entry> entries(String name, boolean local) {
+        return overloads.getOrDefault(new Info(name, local), Map.of()).values().stream();
+    }
 
     public @Nullable Signature<?> getSignature(String name, boolean local) {
-        return signatures.get(new Info(name, local));
+        return entries(name, local).map(entry -> entry.signature).findFirst().orElse(null);
     }
 
     public @Nullable Signature<?> getSignature(String name) {
@@ -101,28 +92,37 @@ public class Namespace {
     }
 
     public void addSignature(Signature<?> signature) {
-        Info info = new Info(signature.getName(), signature.isLocal());
-        if (signatures.containsKey(info)) {
-            throw new IllegalArgumentException("function name already used");
+        var entries = overloads.computeIfAbsent(Info.of(signature), ignored -> new LinkedHashMap<>());
+        if (entries.putIfAbsent(signature.identifier, new Entry(signature)) != null) {
+            throw new IllegalArgumentException("function overload already used");
         }
-        signatures.put(info, signature);
     }
 
     public boolean removeSignature(Signature<?> signature) {
-        Info info = new Info(signature.getName(), signature.isLocal());
-        if (signatures.get(info) != signature) {
+        Info info = Info.of(signature);
+        var entries = overloads.get(info);
+        if (entries == null) {
             return false;
         }
-        signatures.remove(info);
+        var id = signature.identifier;
+        Entry entry = entries.get(id);
+        if (entry == null || entry.signature != signature) {
+            return false;
+        }
+        entries.remove(id);
+        if (entries.isEmpty()) {
+            overloads.remove(info);
+        }
         return true;
     }
 
     public Collection<Signature<?>> getSignatures() {
-        return signatures.values();
+        return overloads.values().stream().flatMap(entries -> entries.values().stream())
+                .<Signature<?>>map(entry -> entry.signature).toList();
     }
 
     public @Nullable Function<?> getFunction(String name, boolean local) {
-        return functions.get(new Info(name, local));
+        return entries(name, local).map(entry -> entry.function).filter(Objects::nonNull).findFirst().orElse(null);
     }
 
     public @Nullable Function<?> getFunction(String name) {
@@ -131,14 +131,22 @@ public class Namespace {
     }
 
     public void addFunction(Function<?> function) {
-        Info info = new Info(function.getName(), function.getSignature().isLocal());
-        if (!signatures.containsKey(info)) {
-            signatures.put(info, function.getSignature());
-        }
-        functions.put(info, function);
+        Signature<?> signature = function.getSignature();
+        var entries = overloads.computeIfAbsent(Info.of(signature), ignored -> new LinkedHashMap<>());
+        Entry entry = entries.computeIfAbsent(signature.identifier, ignored -> new Entry(signature));
+        entry.function = function;
     }
 
     public Collection<Function<?>> getFunctions() {
-        return functions.values();
+        return overloads.values().stream().flatMap(entries -> entries.values().stream())
+                .<Function<?>>map(entry -> entry.function).filter(Objects::nonNull).toList();
+    }
+
+    boolean isEmpty() {
+        return overloads.isEmpty();
+    }
+
+    void clear() {
+        overloads.clear();
     }
 }

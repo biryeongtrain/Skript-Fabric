@@ -1,19 +1,16 @@
 package ch.njol.skript.lang.function;
 
 import ch.njol.skript.lang.Expression;
-import ch.njol.skript.lang.KeyProviderExpression;
-import ch.njol.skript.lang.KeyedValue;
 import ch.njol.skript.lang.ParseContext;
 import ch.njol.skript.lang.SkriptParser;
 import ch.njol.skript.lang.util.SimpleLiteral;
 import ch.njol.skript.registrations.Classes;
+import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.Set;
 import org.jetbrains.annotations.Nullable;
 import org.skriptlang.skript.lang.converter.Converters;
 import org.skriptlang.skript.lang.event.SkriptEvent;
@@ -26,9 +23,8 @@ public class FunctionReference<T> {
     final String functionName;
     private @Nullable Signature<? extends T> signature;
     private @Nullable Function<? extends T> function;
-    private final Expression<?>[] parameters;
-    private boolean single;
-    private boolean singleListParam;
+    private final Expression<?>[] originalParameters;
+    private Expression<?>[] parameters;
     private final @Nullable Class<? extends T>[] returnTypes;
     public final @Nullable String script;
 
@@ -40,58 +36,51 @@ public class FunctionReference<T> {
     ) {
         this.functionName = functionName;
         this.script = script;
-        this.returnTypes = returnTypes;
-        this.parameters = params == null ? new Expression<?>[0] : params;
+        this.returnTypes = returnTypes == null ? null : returnTypes.clone();
+        this.originalParameters = params == null ? new Expression<?>[0] : params.clone();
+        this.parameters = originalParameters;
     }
 
     public boolean validateFunction(boolean first) {
-        FunctionRegistry registry = FunctionRegistry.getRegistry();
-        Class<?>[] parameterTypes = parameterTypes();
-        FunctionRegistry.Retrieval<Signature<?>> retrieval = registry.getSignature(script, functionName, parameterTypes);
-        if (retrieval.result() != FunctionRegistry.RetrievalResult.EXACT || retrieval.retrieved() == null) {
-            return false;
+        if (signature != null) {
+            signature.calls().remove(this);
         }
-        Signature<?> found = retrieval.retrieved();
-        singleListParam = found.getMaxParameters() == 1 && !found.getParameter(0).isSingle();
-        if (!singleListParam && parameters.length > found.getMaxParameters()) {
-            return false;
-        }
-        if (parameters.length < found.getMinParameters()) {
-            return false;
-        }
+        function = null;
+        signature = null;
+        parameters = originalParameters;
 
+        FunctionRegistry registry = FunctionRegistry.getRegistry();
+        Signature<?> found = registry.getSignature(script, functionName, parameterTypes()).retrieved();
+        if (found == null) {
+            return false;
+        }
         if (returnTypes != null && returnTypes.length > 0) {
             Class<?> candidate = found.returnType();
-            if (candidate == null || !Converters.converterExists(candidate, returnTypes)) {
+            if (candidate == null || !Converters.converterExists(component(candidate), returnTypes)) {
                 return false;
             }
         }
-        for (int i = 0; i < parameters.length; i++) {
-            Parameter<?> parameter = found.getParameters()[singleListParam ? 0 : i];
-            Class<?> targetType = component(parameter.type());
-            Expression<?> converted = parameters[i].getConvertedExpression(targetType);
-            if (converted == null) {
-                return false;
-            }
-            if (parameter.isSingle() && !converted.isSingle()) {
-                return false;
-            }
-            parameters[i] = converted;
-        }
-        @SuppressWarnings("unchecked")
-        Signature<? extends T> cast = (Signature<? extends T>) found;
-        signature = cast;
-        signature.addCall(this);
-        single = found.isSingle();
 
-        FunctionRegistry.Retrieval<Function<?>> functionRetrieval = registry.getFunction(script, functionName, parameterTypes);
-        if (functionRetrieval.result() == FunctionRegistry.RetrievalResult.EXACT && functionRetrieval.retrieved() != null) {
-            @SuppressWarnings("unchecked")
-            Function<? extends T> typed = (Function<? extends T>) functionRetrieval.retrieved();
-            function = typed;
-        } else {
-            function = null;
+        Parameter<?>[] targets = found.getParameters();
+        Expression<?>[] converted = new Expression<?>[originalParameters.length];
+        for (int i = 0; i < originalParameters.length; i++) {
+            Parameter<?> target = targets[targets.length == 1 ? 0 : i];
+            Expression<?> expression = originalParameters[i].getConvertedExpression(component(target.type()));
+            if (expression == null || (target.isSingle() && !expression.isSingle())) {
+                return false;
+            }
+            converted[i] = expression;
         }
+
+        // Declarations can be validated before their bodies are loaded.
+        @SuppressWarnings("unchecked")
+        Signature<? extends T> declaration = (Signature<? extends T>) found;
+        @SuppressWarnings("unchecked")
+        Function<? extends T> implementation = (Function<? extends T>) registry.implementation(found);
+        signature = declaration;
+        function = implementation;
+        parameters = converted;
+        signature.addCall(this);
         return true;
     }
 
@@ -116,11 +105,11 @@ public class FunctionReference<T> {
     }
 
     public boolean isSingle() {
-        return single;
+        return signature != null && signature.isSingle();
     }
 
     public @Nullable T[] execute(SkriptEvent event) {
-        if (function == null && !validateFunction(false)) {
+        if ((function == null || !FunctionRegistry.getRegistry().isRegistered(function)) && !validateFunction(false)) {
             return null;
         }
         Function<? extends T> bound = function;
@@ -128,13 +117,11 @@ public class FunctionReference<T> {
             return null;
         }
 
-        Object[][] values = new Object[singleListParam ? 1 : parameters.length][];
-        if (singleListParam) {
-            values[0] = evaluateSingleListParameter(bound.getParameter(0), parameters, event);
-        } else {
-            for (int i = 0; i < parameters.length; i++) {
-                values[i] = bound.getParameter(i).evaluate(parameters[i], event);
-            }
+        Parameter<?>[] targets = bound.getParameters();
+        boolean merging = parameters.length > targets.length;
+        Object[][] values = new Object[parameters.length][];
+        for (int i = 0; i < parameters.length; i++) {
+            values[i] = targets[merging ? 0 : i].evaluate(parameters[i], event, merging);
         }
 
         T[] result = bound.execute(values);
@@ -144,51 +131,6 @@ public class FunctionReference<T> {
         @SuppressWarnings("unchecked")
         T[] converted = (T[]) Converters.convert(result, returnTypes, (Class<T>) commonType(returnTypes));
         return converted;
-    }
-
-    private Object @Nullable [] evaluateSingleListParameter(
-            Parameter<?> parameter,
-            Expression<?>[] arguments,
-            SkriptEvent event
-    ) {
-        if (arguments.length == 0) {
-            return null;
-        }
-        if (!parameter.hasModifier(Parameter.Modifier.KEYED)) {
-            if (arguments.length == 1) {
-                return parameter.evaluate(arguments[0], event);
-            }
-            List<Object> values = new ArrayList<>();
-            for (Expression<?> argument : arguments) {
-                values.addAll(Arrays.asList(argument.getArray(event)));
-            }
-            return values.toArray();
-        }
-
-        List<Object> values = new ArrayList<>();
-        Set<String> keys = new LinkedHashSet<>();
-        int generatedKey = 1;
-        for (Expression<?> argument : arguments) {
-            Object[] argumentValues = argument.getArray(event);
-            String[] argumentKeys = KeyProviderExpression.areKeysRecommended(argument)
-                    ? ((KeyProviderExpression<?>) argument).getArrayKeys(event)
-                    : null;
-            for (int i = 0; i < argumentValues.length; i++) {
-                String key;
-                if (argumentKeys == null || i >= argumentKeys.length || argumentKeys[i] == null) {
-                    do {
-                        key = String.valueOf(generatedKey++);
-                    } while (!keys.add(key));
-                } else {
-                    key = argumentKeys[i];
-                    if (!keys.add(key)) {
-                        continue;
-                    }
-                }
-                values.add(Classes.clone(argumentValues[i]));
-            }
-        }
-        return KeyedValue.zip(values.toArray(), keys.toArray(String[]::new));
     }
 
     private static Class<?> commonType(Class<?>[] types) {
@@ -211,9 +153,9 @@ public class FunctionReference<T> {
     }
 
     private Class<?>[] parameterTypes() {
-        Class<?>[] types = new Class<?>[parameters.length];
-        for (int i = 0; i < parameters.length; i++) {
-            Expression<?> parameter = parameters[i];
+        Class<?>[] types = new Class<?>[originalParameters.length];
+        for (int i = 0; i < originalParameters.length; i++) {
+            Expression<?> parameter = originalParameters[i];
             Class<?> returnType = parameter.getReturnType();
             types[i] = parameter.isSingle() ? returnType : returnType.arrayType();
         }
@@ -230,8 +172,14 @@ public class FunctionReference<T> {
             Object argument = arguments[i];
             if (argument == null) {
                 result[i] = null;
+            } else if (argument instanceof Object[] row) {
+                result[i] = row;
             } else if (argument.getClass().isArray()) {
-                result[i] = (Object[]) argument;
+                Object[] row = new Object[Array.getLength(argument)];
+                for (int j = 0; j < row.length; j++) {
+                    row[j] = Array.get(argument, j);
+                }
+                result[i] = row;
             } else {
                 result[i] = new Object[]{argument};
             }
@@ -249,64 +197,85 @@ public class FunctionReference<T> {
         }
         String expression = input.trim();
         int open = expression.indexOf('(');
-        int close = expression.lastIndexOf(')');
-        String name;
-        String argsPart;
-        if (open < 0 || close < open) {
-            name = expression;
-            argsPart = "";
-        } else {
-            name = expression.substring(0, open).trim();
-            argsPart = expression.substring(open + 1, close).trim();
-        }
-        if (name.isBlank()) {
+        String name = open < 0 ? expression : expression.substring(0, open).trim();
+        if (!name.matches(Functions.functionNamePattern) || (open >= 0 && !expression.endsWith(")"))) {
             return null;
         }
 
-        List<Expression<?>> args = new ArrayList<>();
-        if (!argsPart.isBlank()) {
-            for (String rawArg : splitArguments(argsPart)) {
-                Expression<?> parsed = parseLiteralArgument(rawArg);
-                if (parsed == null) {
-                    return null;
-                }
-                args.add(parsed);
+        String argsPart = open < 0 ? "" : expression.substring(open + 1, expression.length() - 1);
+        List<String> tokens = splitArguments(argsPart);
+        if (tokens == null) {
+            return null;
+        }
+        Expression<?>[] args = new Expression<?>[tokens.size()];
+        for (int i = 0; i < args.length; i++) {
+            args[i] = parseLiteralArgument(tokens.get(i));
+            if (args[i] == null) {
+                return null;
             }
         }
-        @SuppressWarnings("unchecked")
-        Class<? extends Object>[] cast = returnTypes == null ? null : Arrays.copyOf(returnTypes, returnTypes.length, Class[].class);
-        return new FunctionReference<>(name, script, cast, args.toArray(Expression[]::new));
+        return new FunctionReference<>(name, script, returnTypes, args);
     }
 
-    private static List<String> splitArguments(String value) {
+    // The enclosing parentheses have already been removed. An unmatched ')' here
+    // means the call ended before the end of the source.
+    static @Nullable List<String> splitArguments(String value) {
+        if (value.isBlank()) {
+            return List.of();
+        }
         List<String> args = new ArrayList<>();
-        StringBuilder current = new StringBuilder();
+        int start = 0;
         int depth = 0;
         boolean inQuotes = false;
         for (int i = 0; i < value.length(); i++) {
             char ch = value.charAt(i);
-            if (ch == '"' && (i == 0 || value.charAt(i - 1) != '\\')) {
+            if (inQuotes && ch == '\\') {
+                i++;
+            } else if (ch == '"') {
                 inQuotes = !inQuotes;
-                current.append(ch);
-                continue;
-            }
-            if (!inQuotes) {
+            } else if (!inQuotes) {
                 if (ch == '(') {
                     depth++;
-                } else if (ch == ')' && depth > 0) {
+                } else if (ch == ')') {
+                    if (depth == 0) {
+                        return null;
+                    }
                     depth--;
                 } else if (ch == ',' && depth == 0) {
-                    args.add(current.toString().trim());
-                    current.setLength(0);
-                    continue;
+                    args.add(value.substring(start, i).trim());
+                    start = i + 1;
                 }
             }
-            current.append(ch);
         }
-        if (!current.isEmpty()) {
-            args.add(current.toString().trim());
+        if (inQuotes || depth != 0) {
+            return null;
         }
+        args.add(value.substring(start).trim());
         return args;
+    }
+
+    static @Nullable String quotedString(String value) {
+        int end = value.length() - 1;
+        if (end < 1 || value.charAt(0) != '"' || value.charAt(end) != '"') {
+            return null;
+        }
+        StringBuilder result = new StringBuilder();
+        for (int i = 1; i < end; i++) {
+            char ch = value.charAt(i);
+            if (ch == '\\' && (value.charAt(i + 1) == '"' || value.charAt(i + 1) == '\\')) {
+                if (++i == end) {
+                    return null;
+                }
+                ch = value.charAt(i);
+            } else if (ch == '"') {
+                i++;
+                if (i == end || value.charAt(i) != '"') {
+                    return null;
+                }
+            }
+            result.append(ch);
+        }
+        return result.toString();
     }
 
     private static @Nullable Expression<?> parseLiteralArgument(String raw) {
@@ -317,9 +286,9 @@ public class FunctionReference<T> {
         if (value.isEmpty()) {
             return null;
         }
-        if (value.startsWith("\"") && value.endsWith("\"") && value.length() >= 2) {
-            String string = value.substring(1, value.length() - 1);
-            return new SimpleLiteral<>(string, false);
+        if (value.startsWith("\"")) {
+            String string = quotedString(value);
+            return string == null ? null : new SimpleLiteral<>(string, false);
         }
         String lower = value.toLowerCase(Locale.ENGLISH);
         if ("true".equals(lower) || "false".equals(lower)) {
@@ -369,13 +338,13 @@ public class FunctionReference<T> {
         }
         return functionName.equals(other.functionName)
                 && Objects.equals(script, other.script)
-                && Arrays.equals(parameters, other.parameters);
+                && Arrays.equals(originalParameters, other.originalParameters);
     }
 
     @Override
     public int hashCode() {
         int result = Objects.hash(functionName, script);
-        result = 31 * result + Arrays.hashCode(parameters);
+        result = 31 * result + Arrays.hashCode(originalParameters);
         return result;
     }
 }

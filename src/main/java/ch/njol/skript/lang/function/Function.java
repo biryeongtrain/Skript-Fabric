@@ -2,7 +2,12 @@ package ch.njol.skript.lang.function;
 
 import ch.njol.skript.classes.ClassInfo;
 import ch.njol.skript.lang.KeyedValue;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -50,29 +55,29 @@ public abstract class Function<T> {
     }
 
     public final T @Nullable [] execute(Object[][] params) {
-        FunctionEvent<? extends T> event = new FunctionEvent<>(this);
         Parameter<?>[] parameters = signature.getParameters();
-        if (params.length > parameters.length && parameters.length != 1) {
-            return null;
-        }
-
-        Object[][] values = params.length < parameters.length ? Arrays.copyOf(params, parameters.length) : params;
-        for (int i = 0; i < parameters.length; i++) {
-            Parameter<?> parameter = parameters[i];
-            Object[] parameterValue = i < values.length ? values[i] : null;
-
-            if ((parameterValue == null || parameterValue.length == 0) && parameter.getDefaultExpression() != null) {
-                parameterValue = parameter.evaluate(parameter.getDefaultExpression(), event.getContext());
-            }
-
-            if (parameter.hasModifier(Parameter.Modifier.KEYED)) {
-                parameterValue = convertToKeyed(parameterValue);
-            }
-
-            if (!executeWithNulls && (parameterValue == null || parameterValue.length == 0)) {
+        Object[][] values = new Object[parameters.length][];
+        if (params.length > parameters.length) {
+            if (parameters.length != 1 || parameters[0].isSingle()) {
                 return null;
             }
-            values[i] = parameterValue;
+            // Both static and dynamic calls supply a row per argument.
+            values[0] = Arrays.stream(params).filter(Objects::nonNull).flatMap(Arrays::stream).toArray();
+        } else {
+            System.arraycopy(params, 0, values, 0, params.length);
+        }
+
+        FunctionEvent<? extends T> event = new FunctionEvent<>(this);
+        for (int i = 0; i < parameters.length; i++) {
+            Parameter<?> parameter = parameters[i];
+            Object[] row = withoutNulls(values[i]);
+            if ((row == null || row.length == 0) && parameter.getDefaultExpression() != null) {
+                row = withoutNulls(parameter.evaluate(parameter.getDefaultExpression(), event.getContext()));
+            }
+            if (!executeWithNulls && (row == null || row.length == 0)) {
+                return null;
+            }
+            values[i] = row != null && parameter.hasModifier(Parameter.Modifier.KEYED) ? convertToKeyed(row) : row;
         }
 
         T[] returned = execute(event, values);
@@ -85,21 +90,46 @@ public abstract class Function<T> {
         return returned;
     }
 
-    private KeyedValue<Object> @Nullable [] convertToKeyed(Object[] values) {
-        if (values == null) {
-            return null;
+    private static Object @Nullable [] withoutNulls(Object @Nullable [] row) {
+        if (row != null) {
+            for (Object value : row) {
+                if (value == null) {
+                    Object[] present = Arrays.stream(row).filter(Objects::nonNull).toArray();
+                    return present.length == 0 ? null : present;
+                }
+            }
         }
-        if (values.length == 0) {
-            @SuppressWarnings("unchecked")
-            KeyedValue<Object>[] empty = new KeyedValue[0];
-            return empty;
+        return row;
+    }
+
+    private static KeyedValue<?>[] convertToKeyed(Object[] values) {
+        // Explicit keys from later arguments must take precedence over generated numbers.
+        Set<String> reserved = new HashSet<>();
+        for (Object value : values) {
+            if (value instanceof KeyedValue<?> pair) {
+                reserved.add(pair.key());
+            }
         }
-        if (values instanceof KeyedValue[] keyedValues) {
-            @SuppressWarnings("unchecked")
-            KeyedValue<Object>[] cast = (KeyedValue<Object>[]) keyedValues;
-            return cast;
+        if (reserved.isEmpty()) {
+            return KeyedValue.zip(values, null);
         }
-        return KeyedValue.zip(values, null);
+        List<KeyedValue<?>> result = new ArrayList<>(values.length);
+        Set<String> emitted = new HashSet<>();
+        int next = 1;
+        for (Object value : values) {
+            if (value instanceof KeyedValue<?> pair) {
+                if (emitted.add(pair.key())) {
+                    result.add(pair);
+                }
+            } else {
+                String key;
+                do {
+                    key = String.valueOf(next++);
+                } while (reserved.contains(key));
+                result.add(new KeyedValue<>(key, value));
+            }
+        }
+        return result.toArray(KeyedValue[]::new);
     }
 
     public abstract T @Nullable [] execute(FunctionEvent<?> event, Object[][] params);

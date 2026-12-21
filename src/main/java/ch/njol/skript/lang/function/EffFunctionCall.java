@@ -34,9 +34,13 @@ public class EffFunctionCall extends Effect {
 
     @Override
     protected void execute(SkriptEvent event) {
-        reference.execute(event);
-        if (reference.function() != null) {
-            reference.function().resetReturnValue();
+        try {
+            reference.execute(event);
+        } finally {
+            Function<?> function = reference.function();
+            if (function != null) {
+                function.resetReturnValue();
+            }
         }
     }
 

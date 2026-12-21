@@ -20,9 +20,14 @@ public class ScriptFunction<T> extends Function<T> implements ReturnHandler<T> {
 
     private final Trigger trigger;
 
-    private final ThreadLocal<Boolean> returnValueSet = ThreadLocal.withInitial(() -> false);
-    private final ThreadLocal<T @Nullable []> returnValues = new ThreadLocal<>();
-    private final ThreadLocal<String @Nullable []> returnKeys = new ThreadLocal<>();
+    private static final class ReturnFrame<T> {
+        boolean set;
+        T @Nullable [] values;
+        String @Nullable [] keys;
+    }
+
+    private final ThreadLocal<ReturnFrame<T>> activeFrame = new ThreadLocal<>();
+    private final ThreadLocal<String @Nullable []> returnedKeys = new ThreadLocal<>();
 
     public ScriptFunction(Signature<T> signature, SectionNode node) {
         super(signature);
@@ -78,32 +83,48 @@ public class ScriptFunction<T> extends Function<T> implements ReturnHandler<T> {
             index++;
         }
 
-        trigger.execute(callContext);
-        return type() != null ? returnValues.get() : null;
+        // The Java call stack holds the parent while a return expression calls us recursively.
+        ReturnFrame<T> parent = activeFrame.get();
+        ReturnFrame<T> frame = new ReturnFrame<>();
+        activeFrame.set(frame);
+        try {
+            trigger.execute(callContext);
+            return type() != null ? frame.values : null;
+        } finally {
+            if (parent == null) {
+                activeFrame.remove();
+            } else {
+                activeFrame.set(parent);
+            }
+            if (frame.keys == null) {
+                returnedKeys.remove();
+            } else {
+                returnedKeys.set(frame.keys);
+            }
+        }
     }
 
     @Override
     public @Nullable String[] returnedKeys() {
-        return type() != null ? returnKeys.get() : null;
+        return type() != null ? returnedKeys.get() : null;
     }
 
     @Override
     public boolean resetReturnValue() {
-        returnValueSet.remove();
-        returnValues.remove();
-        returnKeys.remove();
+        returnedKeys.remove();
         return true;
     }
 
     @Override
     public final void returnValues(SkriptEvent event, Expression<? extends T> value) {
-        if (returnValueSet.get()) {
+        ReturnFrame<T> frame = activeFrame.get();
+        if (frame == null || frame.set) {
             return;
         }
-        returnValueSet.set(true);
-        returnValues.set(value.getArray(event));
+        frame.set = true;
+        frame.values = value.getArray(event);
         if (KeyProviderExpression.canReturnKeys(value)) {
-            returnKeys.set(((KeyProviderExpression<?>) value).getArrayKeys(event));
+            frame.keys = ((KeyProviderExpression<?>) value).getArrayKeys(event);
         }
     }
 

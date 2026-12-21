@@ -3,12 +3,15 @@ package ch.njol.skript.lang.function;
 import ch.njol.skript.Skript;
 import ch.njol.skript.classes.ClassInfo;
 import ch.njol.skript.lang.Expression;
-import ch.njol.skript.lang.Literal;
+import ch.njol.skript.lang.KeyProviderExpression;
+import ch.njol.skript.lang.KeyedValue;
+import ch.njol.skript.lang.ParseContext;
 import ch.njol.skript.lang.Variable;
 import ch.njol.skript.lang.util.SimpleLiteral;
 import ch.njol.skript.registrations.Classes;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -127,7 +130,13 @@ public final class Parameter<T> {
         }
         Expression<? extends T> defaultExpr = null;
         if (def != null && !def.isBlank()) {
-            T parsed = Classes.parse(def, type.getC(), ch.njol.skript.lang.ParseContext.DEFAULT);
+            String value = def.trim();
+            T parsed;
+            if (type.getC().isAssignableFrom(String.class) && value.startsWith("\"")) {
+                parsed = type.getC().cast(FunctionReference.quotedString(value));
+            } else {
+                parsed = Classes.parse(value, type.getC(), ParseContext.DEFAULT);
+            }
             if (parsed == null) {
                 Skript.error("Can't understand this expression: " + def);
                 return null;
@@ -153,15 +162,23 @@ public final class Parameter<T> {
             return List.of();
         }
         List<Parameter<?>> params = new ArrayList<>();
-        String[] split = args.split(",");
-        for (int index = 0; index < split.length; index++) {
-            String arg = split[index].trim();
+        List<String> split = FunctionReference.splitArguments(args);
+        if (split == null) {
+            Skript.error("Unbalanced quotes or parentheses in parameter list.");
+            return null;
+        }
+        Set<String> names = new HashSet<>();
+        for (String arg : split) {
             Matcher matcher = PARAM_PATTERN.matcher(arg);
             if (!matcher.matches()) {
                 Skript.error("Invalid argument definition near '" + arg + "'. Expected 'name: type' or 'name: type = default value'.");
                 return null;
             }
             String paramName = matcher.group(1).trim();
+            if (!names.add(paramName)) {
+                Skript.error("Duplicate parameter name: " + paramName);
+                return null;
+            }
             String typeName = matcher.group(2).trim();
             String defaultValue = matcher.group(3);
 
@@ -187,13 +204,31 @@ public final class Parameter<T> {
     }
 
     public Object @Nullable [] evaluate(@Nullable Expression<?> expression, SkriptEvent event) {
+        return evaluate(expression, event, false);
+    }
+
+    Object @Nullable [] evaluate(@Nullable Expression<?> expression, SkriptEvent event, boolean merging) {
         if (expression == null) {
             return null;
         }
-        if (expression instanceof Literal<?> literal) {
-            return literal.getArray(event);
+        Object[] values = expression.getArray(event);
+        if (!keyed) {
+            return values;
         }
-        return expression.getArray(event);
+        // A standalone list owns its keys. When combining lists, providers can
+        // opt out of carrying synthetic keys that would collide across rows.
+        String[] keys = null;
+        if (expression instanceof KeyProviderExpression<?> provider && provider.canReturnKeys()
+                && (!merging || provider.areKeysRecommended())) {
+            keys = provider.getArrayKeys(event);
+        }
+        Object[] result = new Object[values.length];
+        for (int i = 0; i < values.length; i++) {
+            Object value = Classes.clone(values[i]);
+            result[i] = value != null && keys != null && i < keys.length && keys[i] != null
+                    ? new KeyedValue<>(keys[i], value) : value;
+        }
+        return result;
     }
 
     private static @Nullable ClassInfo<?> guessClassInfo(String typeName) {

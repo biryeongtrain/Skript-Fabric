@@ -1,16 +1,15 @@
 package ch.njol.skript.lang.function;
 
 import ch.njol.skript.classes.ClassInfo;
-import java.util.ArrayList;
+import com.google.common.collect.MapMaker;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.WeakHashMap;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -21,11 +20,13 @@ public class Signature<T> {
     final @Nullable String script;
     final String name;
     final Map<String, Parameter<?>> parameters;
+    final FunctionRegistry.FunctionIdentifier identifier;
     final boolean local;
     final @Nullable ClassInfo<T> returnType;
     final Class<?> returns;
     final boolean single;
-    final Collection<Object> calls;
+    // Guava weak keys compare by identity, even for equal calls at different source locations.
+    final Collection<Object> calls = Collections.newSetFromMap(new MapMaker().weakKeys().makeMap());
     @Nullable String originClassPath;
 
     static Class<?> getReturns(boolean single, Class<?> clazz) {
@@ -55,11 +56,11 @@ public class Signature<T> {
         this.script = script;
         this.name = name;
         this.parameters = initParameters(parameters);
+        this.identifier = new FunctionRegistry.FunctionIdentifier(name, this.parameters.values());
         this.local = local;
         this.returnType = returnType;
         this.single = single;
         this.returns = returnType == null ? null : getReturns(single, returnType.getC());
-        this.calls = Collections.newSetFromMap(new WeakHashMap<>());
         this.originClassPath = originClassPath;
     }
 
@@ -72,7 +73,14 @@ public class Signature<T> {
     ) {
         this.script = script;
         this.name = name;
+        Set<String> names = new HashSet<>();
+        for (Parameter<?> parameter : parameters.values()) {
+            if (!names.add(parameter.name())) {
+                throw new IllegalArgumentException("Duplicate parameter name: " + parameter.name());
+            }
+        }
         this.parameters = new LinkedHashMap<>(parameters);
+        this.identifier = new FunctionRegistry.FunctionIdentifier(name, this.parameters.values());
         this.local = local;
         this.returns = returnType;
         if (returnType != null) {
@@ -84,14 +92,15 @@ public class Signature<T> {
             this.returnType = null;
             this.single = true;
         }
-        this.calls = Collections.newSetFromMap(new WeakHashMap<>());
     }
 
     private static Map<String, Parameter<?>> initParameters(Parameter<?>[] params) {
         Map<String, Parameter<?>> map = new LinkedHashMap<>();
         if (params != null) {
             for (Parameter<?> parameter : params) {
-                map.put(parameter.name(), parameter);
+                if (map.putIfAbsent(parameter.name(), parameter) != null) {
+                    throw new IllegalArgumentException("Duplicate parameter name: " + parameter.name());
+                }
             }
         }
         return map;
@@ -148,13 +157,7 @@ public class Signature<T> {
     }
 
     public int getMinParameters() {
-        List<Parameter<?>> list = new ArrayList<>(parameters.values());
-        for (int i = list.size() - 1; i >= 0; i--) {
-            if (!list.get(i).isOptional()) {
-                return i + 1;
-            }
-        }
-        return 0;
+        return identifier.minArgCount;
     }
 
     public void addCall(Object reference) {
