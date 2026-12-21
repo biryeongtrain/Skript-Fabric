@@ -303,7 +303,8 @@ class FunctionAuditFixTest {
         body.script = new ScriptFunction<>(new Signature<>(null, "recursive", new Parameter<?>[0], false, TEXT, false), node);
         Functions.register(body.script);
         body.fail = true;
-        assertThrows(IllegalStateException.class, () -> body.script.execute(new Object[0][]));
+        // TriggerItem.walk contains runtime execution exceptions; the failed return must not poison subsequent calls.
+        assertNull(body.script.execute(new Object[0][]));
         body.fail = false;
         for (int i = 0; i < 2; i++) {
             assertArrayEquals(new String[]{"outer:inner"}, body.script.execute(new Object[0][]));

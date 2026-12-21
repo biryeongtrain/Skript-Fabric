@@ -45,6 +45,18 @@ public class SyntaxRegistryService {
     }
 
     public <E extends SyntaxElement> void register(String key, Class<? extends E> syntaxClass, String... patterns) {
+        if (SyntaxRegistry.EVENT.equals(key) && ch.njol.skript.lang.SkriptEvent.class.isAssignableFrom(syntaxClass)) {
+            @SuppressWarnings("unchecked")
+            Class<? extends Structure> eventType = (Class<? extends Structure>) syntaxClass;
+            register(key, new SyntaxInfo.Structure<>(
+                    eventType,
+                    patterns,
+                    syntaxClass.getName(),
+                    null,
+                    SyntaxInfo.Structure.NodeType.SECTION
+            ));
+            return;
+        }
         @SuppressWarnings("unchecked")
         Class<E> type = (Class<E>) syntaxClass;
         register(key, new SyntaxInfo<>(type, patterns, syntaxClass.getName()));
