@@ -17,6 +17,7 @@ import org.skriptlang.skript.lang.structure.StructureInfo;
 import org.skriptlang.skript.lang.structure.Structure;
 import org.skriptlang.skript.lang.structure.Structure.StructureData;
 import org.skriptlang.skript.registration.SyntaxInfo;
+import org.skriptlang.skript.registration.SyntaxRegistry;
 
 @SuppressWarnings("NotNullFieldNotInitialized")
 public abstract class SkriptEvent extends Structure {
@@ -47,9 +48,6 @@ public abstract class SkriptEvent extends Structure {
         }
         this.source = entryContainer.getSource();
 
-        if (listeningBehavior == null) {
-            listeningBehavior = ListeningBehavior.ANY;
-        }
         if (eventPriority == null) {
             eventPriority = EventPriority.NORMAL;
         }
@@ -136,28 +134,19 @@ public abstract class SkriptEvent extends Structure {
     }
 
     public static @Nullable SkriptEvent parse(String expr, SectionNode sectionNode, @Nullable String defaultError) {
-        ParserInstance.get().getData(StructureData.class).node = sectionNode;
-
-        var iterator = Skript.instance().syntaxRegistry().syntaxes(org.skriptlang.skript.registration.SyntaxRegistry.EVENT).iterator();
-        iterator = new ConsumingIterator<>(iterator, info -> {
-            StructureData structureData = ParserInstance.get().getData(StructureData.class);
-            if (info instanceof SyntaxInfo.Structure<?> structureInfo) {
-                @SuppressWarnings("unchecked")
-                SyntaxInfo.Structure<? extends Structure> typed = (SyntaxInfo.Structure<? extends Structure>) structureInfo;
-                structureData.structureInfo = new StructureInfo<>(typed);
-            } else {
-                structureData.structureInfo = null;
-            }
+        StructureData structureData = ParserInstance.get().getData(StructureData.class);
+        structureData.node = sectionNode;
+        var events = Skript.instance().syntaxRegistry().<SyntaxInfo<? extends SkriptEvent>>syntaxes(SyntaxRegistry.EVENT);
+        var iterator = new ConsumingIterator<>(events.iterator(), info -> {
+            SyntaxInfo.Structure<?> structure = info instanceof SyntaxInfo.Structure<?> typed ? typed
+                    : new SyntaxInfo.Structure<>(info.type(), info.patterns(), info.originClassPath(), null,
+                            SyntaxInfo.Structure.NodeType.SECTION, info.priority());
+            structureData.structureInfo = new StructureInfo<>(structure);
         });
 
         try (ParseLogHandler parseLogHandler = SkriptLogger.startParseLogHandler()) {
-            @SuppressWarnings({"rawtypes", "unchecked"})
-            SkriptEvent event = (SkriptEvent) SkriptParser.parseModern(
-                    expr,
-                    (java.util.Iterator) iterator,
-                    ParseContext.EVENT,
-                    defaultError
-            );
+            SkriptEvent event = SkriptParser.parseModern(expr, iterator, ParseContext.EVENT, defaultError,
+                    SkriptParser.PARSE_LITERALS);
             if (event != null) {
                 parseLogHandler.printLog();
                 return event;

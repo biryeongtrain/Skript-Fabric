@@ -28,7 +28,12 @@ public abstract class TriggerItem implements Debuggable {
     public static boolean walk(TriggerItem start, SkriptEvent event) {
         TriggerItem current = start;
         while (current != null) {
-            current = current.walk(event);
+            try {
+                current = current.walk(event);
+            } catch (RuntimeException error) {
+                Skript.error("Failed to execute " + current.getClass().getName() + ": " + error);
+                return false;
+            }
         }
         return true;
     }

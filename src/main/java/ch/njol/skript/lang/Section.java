@@ -8,12 +8,12 @@ import ch.njol.skript.lang.SkriptParser.ParseResult;
 import ch.njol.skript.lang.parser.ParserInstance;
 import ch.njol.util.Kleenean;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.skriptlang.skript.registration.SyntaxInfo;
 import org.skriptlang.skript.registration.SyntaxRegistry;
 
 public abstract class Section extends TriggerSection implements SyntaxElement {
@@ -57,9 +57,8 @@ public abstract class Section extends TriggerSection implements SyntaxElement {
 
         List<TriggerSection> sections = new ArrayList<>(previousSections);
         sections.add(this);
-        parser.setCurrentSections(sections);
-
         try {
+            parser.setCurrentSections(sections);
             setTriggerItems(ScriptLoader.loadItems(sectionNode));
         } finally {
             parser.setCurrentSections(previousSections);
@@ -83,36 +82,38 @@ public abstract class Section extends TriggerSection implements SyntaxElement {
             @Nullable Runnable afterLoading,
             Class<?>... events
     ) {
-        ParserInstance parser = getParser();
+        List<TriggerItem> triggerItems = withEvent(name, events, () -> {
+            if (beforeLoading != null) {
+                beforeLoading.run();
+            }
+            List<TriggerItem> items = ScriptLoader.loadItems(sectionNode);
+            if (afterLoading != null) {
+                afterLoading.run();
+            }
+            return items;
+        });
+        return new Trigger(getParser().getCurrentScript(), name, new SectionSkriptEvent(name, this), triggerItems);
+    }
+
+    static <T> T withEvent(String name, Class<?>[] events, Supplier<T> load) {
+        ParserInstance parser = ParserInstance.get();
+        Node previousNode = parser.getNode();
         String previousEventName = parser.getCurrentEventName();
         Class<?>[] previousEventClasses = parser.getCurrentEventClasses();
         List<TriggerSection> previousSections = parser.getCurrentSections();
-
-        parser.setCurrentEvent(name, events);
-        parser.setCurrentSections(new ArrayList<>());
-        if (beforeLoading != null) {
-            beforeLoading.run();
+        try {
+            parser.setCurrentEvent(name, events);
+            parser.setCurrentSections(new ArrayList<>());
+            return load.get();
+        } finally {
+            parser.setNode(previousNode);
+            parser.setCurrentSections(previousSections);
+            if (previousEventName == null) {
+                parser.deleteCurrentEvent();
+            } else {
+                parser.setCurrentEvent(previousEventName, previousEventClasses);
+            }
         }
-
-        List<TriggerItem> triggerItems = ScriptLoader.loadItems(sectionNode);
-
-        if (afterLoading != null) {
-            afterLoading.run();
-        }
-
-        parser.setCurrentSections(previousSections);
-        if (previousEventName == null) {
-            parser.deleteCurrentEvent();
-        } else {
-            parser.setCurrentEvent(previousEventName, previousEventClasses);
-        }
-
-        return new Trigger(
-                parser.getCurrentScript(),
-                name,
-                new SectionSkriptEvent(name, this),
-                triggerItems
-        );
     }
 
     public static @Nullable Section parse(
@@ -121,18 +122,9 @@ public abstract class Section extends TriggerSection implements SyntaxElement {
             @Nullable SectionNode sectionNode,
             @Nullable List<TriggerItem> triggerItems
     ) {
-        SectionContext sectionContext = ParserInstance.get().getData(SectionContext.class);
-        return sectionContext.modify(sectionNode, triggerItems, () -> {
-            var iterator = Skript.instance().syntaxRegistry().syntaxes(SyntaxRegistry.SECTION).iterator();
-            @SuppressWarnings({"rawtypes", "unchecked"})
-            Section section = (Section) SkriptParser.parseModern(
-                    expr,
-                    (Iterator) iterator,
-                    ParseContext.DEFAULT,
-                    defaultError
-            );
-            return section;
-        });
+        var sections = Skript.instance().syntaxRegistry().<SyntaxInfo<? extends Section>>syntaxes(SyntaxRegistry.SECTION);
+        return EffectSection.withSectionNode(true, () ->
+                SkriptParser.parseWithSection(expr, sections.iterator(), sectionNode, triggerItems, defaultError));
     }
 
     public @Nullable Node getNode() {
@@ -165,19 +157,18 @@ public abstract class Section extends TriggerSection implements SyntaxElement {
             Debuggable previousOwner = this.owner;
             String previousOwnerErrorRepresentation = this.ownerErrorRepresentation;
 
-            this.sectionNode = sectionNode;
-            this.triggerItems = triggerItems;
-            this.owner = null;
-            this.ownerErrorRepresentation = null;
-
-            T result = supplier.get();
-
-            this.sectionNode = previousSectionNode;
-            this.triggerItems = previousTriggerItems;
-            this.owner = previousOwner;
-            this.ownerErrorRepresentation = previousOwnerErrorRepresentation;
-
-            return result;
+            try {
+                this.sectionNode = sectionNode;
+                this.triggerItems = triggerItems;
+                this.owner = null;
+                this.ownerErrorRepresentation = null;
+                return supplier.get();
+            } finally {
+                this.sectionNode = previousSectionNode;
+                this.triggerItems = previousTriggerItems;
+                this.owner = previousOwner;
+                this.ownerErrorRepresentation = previousOwnerErrorRepresentation;
+            }
         }
 
         public <Syntax extends SyntaxElement & Debuggable> boolean attemptClaim(

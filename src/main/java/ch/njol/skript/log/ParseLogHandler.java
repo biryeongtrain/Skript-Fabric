@@ -3,6 +3,8 @@ package ch.njol.skript.log;
 public class ParseLogHandler implements AutoCloseable {
 
     private boolean hasError;
+    private LogEntry error;
+    private ErrorQuality quality;
 
     public ParseLogHandler start() {
         return this;
@@ -14,6 +16,18 @@ public class ParseLogHandler implements AutoCloseable {
 
     public void printError(String message, ErrorQuality quality) {
         hasError = true;
+        if (message == null || message.isBlank()) {
+            return;
+        }
+        ErrorQuality requested = quality == null ? ErrorQuality.GENERIC : quality;
+        if (error != null && this.quality.compareTo(requested) >= 0) {
+            return;
+        }
+        this.quality = requested;
+        if (error == null || !error.getMessage().equals(message)) {
+            error = LogEntry.severe(message);
+            SkriptLogger.log(error);
+        }
     }
 
     public void printLog() {
@@ -21,6 +35,8 @@ public class ParseLogHandler implements AutoCloseable {
 
     public void clear() {
         hasError = false;
+        error = null;
+        quality = null;
     }
 
     public boolean hasError() {

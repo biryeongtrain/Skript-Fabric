@@ -43,14 +43,16 @@ public abstract class TriggerSection extends TriggerItem {
         }
 
         first = items.getFirst();
-        last = items.getLast();
-        if (last != null) {
-            last.setNext(getNext());
-        }
-
+        TriggerItem previous = null;
         for (TriggerItem item : items) {
             item.setParent(this);
+            if (previous != null) {
+                previous.setNext(item);
+            }
+            previous = item;
         }
+        last = items.getLast();
+        last.setNext(getNext());
     }
 
     @Override

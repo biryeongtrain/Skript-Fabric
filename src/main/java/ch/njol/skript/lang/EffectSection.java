@@ -6,8 +6,8 @@ import ch.njol.skript.lang.SkriptParser.ParseResult;
 import ch.njol.skript.lang.parser.ParserInstance;
 import ch.njol.util.Kleenean;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
+import java.util.function.Supplier;
 import org.jetbrains.annotations.Nullable;
 import org.skriptlang.skript.registration.SyntaxInfo;
 import org.skriptlang.skript.registration.SyntaxRegistry;
@@ -30,17 +30,15 @@ public abstract class EffectSection extends Section {
         SectionContext sectionContext = parser.getData(SectionContext.class);
         EffectSectionContext effectSectionContext = parser.getData(EffectSectionContext.class);
         SectionNode sectionNode = sectionContext.sectionNode;
-        if (!effectSectionContext.isNodeForEffectSection) {
-            sectionContext.sectionNode = null;
-        }
-
-        hasSection = sectionContext.sectionNode != null;
-        boolean result = super.init(expressions, matchedPattern, isDelayed, parseResult);
-
-        if (!effectSectionContext.isNodeForEffectSection) {
+        try {
+            if (!effectSectionContext.isNodeForEffectSection) {
+                sectionContext.sectionNode = null;
+            }
+            hasSection = sectionContext.sectionNode != null;
+            return super.init(expressions, matchedPattern, isDelayed, parseResult);
+        } finally {
             sectionContext.sectionNode = sectionNode;
         }
-        return result;
     }
 
     @Override
@@ -69,39 +67,26 @@ public abstract class EffectSection extends Section {
             boolean isNodeForEffectSection,
             @Nullable List<TriggerItem> triggerItems
     ) {
-        ParserInstance parser = ParserInstance.get();
-        SectionContext sectionContext = parser.getData(SectionContext.class);
-        EffectSectionContext effectSectionContext = parser.getData(EffectSectionContext.class);
-        boolean wasNodeForEffectSection = effectSectionContext.isNodeForEffectSection;
-        effectSectionContext.isNodeForEffectSection = isNodeForEffectSection;
+        List<SyntaxInfo<? extends EffectSection>> syntaxes = new ArrayList<>();
+        for (SyntaxInfo<?> info : Skript.instance().syntaxRegistry().syntaxes(SyntaxRegistry.SECTION)) {
+            if (EffectSection.class.isAssignableFrom(info.type())) {
+                @SuppressWarnings("unchecked")
+                var sectionInfo = (SyntaxInfo<? extends EffectSection>) info;
+                syntaxes.add(sectionInfo);
+            }
+        }
+        return withSectionNode(isNodeForEffectSection, () ->
+                SkriptParser.parseWithSection(input, syntaxes.iterator(), sectionNode, triggerItems, defaultError));
+    }
 
+    static <T> T withSectionNode(boolean isNodeForEffectSection, Supplier<T> parse) {
+        EffectSectionContext context = ParserInstance.get().getData(EffectSectionContext.class);
+        boolean previous = context.isNodeForEffectSection;
         try {
-            return sectionContext.modify(sectionNode, triggerItems, () -> {
-                List<SyntaxInfo<?>> effectSectionInfos = new ArrayList<>();
-                for (SyntaxInfo<?> info : Skript.instance().syntaxRegistry().syntaxes(SyntaxRegistry.SECTION)) {
-                    if (EffectSection.class.isAssignableFrom(info.type())) {
-                        effectSectionInfos.add(info);
-                    }
-                }
-
-                @SuppressWarnings({"rawtypes", "unchecked"})
-                EffectSection parsed = (EffectSection) SkriptParser.parseModern(
-                        input,
-                        (Iterator) effectSectionInfos.iterator(),
-                        ParseContext.DEFAULT,
-                        defaultError
-                );
-                if (parsed != null && sectionNode != null && !sectionContext.claimed()) {
-                    Skript.error(
-                            "The line '" + input + "' is a valid statement but cannot function as a section (:) "
-                                    + "because there is no syntax in the line to manage it."
-                    );
-                    return null;
-                }
-                return parsed;
-            });
+            context.isNodeForEffectSection = isNodeForEffectSection;
+            return parse.get();
         } finally {
-            effectSectionContext.isNodeForEffectSection = wasNodeForEffectSection;
+            context.isNodeForEffectSection = previous;
         }
     }
 

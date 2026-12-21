@@ -28,41 +28,21 @@ public interface ReturnHandler<T> {
         if (!(this instanceof Section section)) {
             throw new SkriptAPIException("loadReturnableSectionCode called on a non-section object");
         }
-        ParserInstance parser = ParserInstance.get();
-        ReturnHandlerStack stack = parser.getData(ReturnHandlerStack.class);
-        try {
-            return new ReturnableTrigger<>(
-                    this,
-                    parser.getCurrentScript(),
-                    name,
-                    new SectionSkriptEvent(name, section),
-                    trigger -> {
-                        stack.push(trigger);
-                        return ScriptLoader.loadItems(node);
-                    }
-            );
-        } finally {
-            stack.pop();
-        }
+        return Section.withEvent(name, events,
+                () -> loadReturnableTrigger(node, name, new SectionSkriptEvent(name, section)));
     }
 
     default ReturnableTrigger<T> loadReturnableTrigger(SectionNode node, String name, ch.njol.skript.lang.SkriptEvent event) {
         ParserInstance parser = ParserInstance.get();
         ReturnHandlerStack stack = parser.getData(ReturnHandlerStack.class);
-        try {
-            return new ReturnableTrigger<>(
-                    this,
-                    parser.getCurrentScript(),
-                    name,
-                    event,
-                    trigger -> {
-                        stack.push(trigger);
-                        return ScriptLoader.loadItems(node);
-                    }
-            );
-        } finally {
-            stack.pop();
-        }
+        return new ReturnableTrigger<>(this, parser.getCurrentScript(), name, event, trigger -> {
+            stack.push(trigger);
+            try {
+                return ScriptLoader.loadItems(node);
+            } finally {
+                stack.pop();
+            }
+        });
     }
 
     void returnValues(org.skriptlang.skript.lang.event.SkriptEvent event, Expression<? extends T> value);

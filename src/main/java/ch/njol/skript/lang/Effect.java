@@ -2,7 +2,6 @@ package ch.njol.skript.lang;
 
 import ch.njol.skript.Skript;
 import ch.njol.skript.config.SectionNode;
-import java.util.Iterator;
 import java.util.List;
 import org.jetbrains.annotations.Nullable;
 import org.skriptlang.skript.lang.event.SkriptEvent;
@@ -28,24 +27,20 @@ public abstract class Effect extends Statement {
             @Nullable SectionNode sectionNode,
             @Nullable List<TriggerItem> triggerItems
     ) {
-        if (input == null || input.isBlank()) {
-            return null;
+        if (input != null && !input.isBlank()) {
+            String expression = input.trim();
+            EffectSection section = EffectSection.parse(expression, null, sectionNode, true, triggerItems);
+            if (section != null) {
+                return new EffectSectionEffect(section);
+            }
+            Effect effect = parseRegistered(SyntaxRegistry.EFFECT, expression, sectionNode, triggerItems);
+            if (effect != null) {
+                return effect;
+            }
         }
-        String expression = input.trim();
-
-        EffectSection section = EffectSection.parse(expression, defaultError, sectionNode, triggerItems);
-        if (section != null) {
-            return new EffectSectionEffect(section);
+        if (defaultError != null && !defaultError.isBlank()) {
+            Skript.error(defaultError);
         }
-
-        var iterator = Skript.instance().syntaxRegistry().syntaxes(SyntaxRegistry.EFFECT).iterator();
-        @SuppressWarnings({"rawtypes", "unchecked"})
-        Effect effect = (Effect) SkriptParser.parseModern(
-                expression,
-                (Iterator) iterator,
-                ParseContext.DEFAULT,
-                defaultError
-        );
-        return effect;
+        return null;
     }
 }

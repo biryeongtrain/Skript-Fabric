@@ -35,17 +35,26 @@ public class EffectSectionEffect extends Effect {
 
     @Override
     public TriggerItem setParent(@Nullable TriggerSection parent) {
-        return effectSection.setParent(parent);
+        super.setParent(parent);
+        effectSection.setParent(parent);
+        return this;
     }
 
     @Override
     public TriggerItem setNext(@Nullable TriggerItem next) {
-        return effectSection.setNext(next);
+        super.setNext(next);
+        effectSection.setNext(next);
+        return this;
     }
 
     @Override
     public @Nullable TriggerItem getNext() {
         return effectSection.getNext();
+    }
+
+    @Override
+    public @Nullable TriggerItem getActualNext() {
+        return effectSection.getActualNext();
     }
 
     @Override
