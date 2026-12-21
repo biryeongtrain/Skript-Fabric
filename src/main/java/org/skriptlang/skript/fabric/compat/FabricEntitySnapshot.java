@@ -4,15 +4,12 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityProcessor;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntitySpawnRequest;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
-import net.minecraft.world.level.storage.ValueInput;
 import org.jetbrains.annotations.Nullable;
-
-import java.util.Optional;
 
 /**
  * Fabric replacement for Bukkit's EntitySnapshot.
@@ -35,7 +32,7 @@ public final class FabricEntitySnapshot {
 		if (entity.level() instanceof ServerLevel serverLevel) {
 			TagValueOutput output = TagValueOutput.createWithContext(
 					ProblemReporter.DISCARDING, serverLevel.registryAccess());
-			if (!entity.save(output)) {
+			if (!entity.save(output) && (!entity.isPassenger() || !entity.saveAsPassenger(output))) {
 				return null;
 			}
 			return new FabricEntitySnapshot(output.buildResult(), entity.getType());
@@ -47,25 +44,40 @@ public final class FabricEntitySnapshot {
 	 * Creates a snapshot from raw NBT data and an entity type.
 	 */
 	public static FabricEntitySnapshot of(CompoundTag data, EntityType<?> entityType) {
-		return new FabricEntitySnapshot(data.copy(), entityType);
+		CompoundTag copy = data.copy();
+		copy.putString("id", EntityType.getKey(entityType).toString());
+		return new FabricEntitySnapshot(copy, entityType);
 	}
 
 	/**
 	 * Spawns the entity from this snapshot into the given level.
 	 */
 	public @Nullable Entity spawn(ServerLevel level) {
-		CompoundTag spawnData = data.copy();
-		if (!spawnData.contains("id")) {
-			spawnData.putString("id", EntityType.getKey(entityType).toString());
+		Entity entity = EntityType.loadEntityRecursive(copyForSpawn(false), level,
+				new EntitySpawnRequest(EntitySpawnReason.LOAD, false), EntityProcessor.NOP);
+		return entity != null && level.tryAddFreshEntityWithPassengers(entity) ? entity : null;
+	}
+
+	public CompoundTag copyForSpawnEgg() {
+		return copyForSpawn(true);
+	}
+
+	private CompoundTag copyForSpawn(boolean egg) {
+		CompoundTag copy = data.copy();
+		sanitize(copy, egg);
+		return copy;
+	}
+
+	private static void sanitize(CompoundTag tag, boolean egg) {
+		tag.remove("UUID");
+		if (egg) {
+			tag.remove("Pos");
+			tag.remove("Motion");
+			tag.remove("Rotation");
 		}
-		ValueInput input = TagValueInput.create(
-				ProblemReporter.DISCARDING, level.registryAccess(), spawnData);
-		Optional<Entity> opt = EntityType.create(
-				input, level, new EntitySpawnRequest(EntitySpawnReason.LOAD, false));
-		if (opt.isEmpty()) return null;
-		Entity entity = opt.get();
-		level.addFreshEntity(entity);
-		return entity;
+		for (var passenger : tag.getListOrEmpty("Passengers")) {
+			if (passenger instanceof CompoundTag child) sanitize(child, egg);
+		}
 	}
 
 	/**

@@ -8,6 +8,7 @@ import ch.njol.skript.lang.util.SimpleExpression;
 import ch.njol.util.Kleenean;
 import org.jetbrains.annotations.Nullable;
 import org.skriptlang.skript.fabric.compat.FabricEventCompatHandles;
+import org.skriptlang.skript.fabric.events.FabricScriptEvent;
 import org.skriptlang.skript.lang.event.SkriptEvent;
 
 public class ExprEnchantmentBonus extends SimpleExpression<Long> {
@@ -19,7 +20,7 @@ public class ExprEnchantmentBonus extends SimpleExpression<Long> {
 
 	@Override
 	public boolean init(Expression<?>[] exprs, int matchedPattern, Kleenean isDelayed, ParseResult parseResult) {
-		return true;
+		return FabricScriptEvent.accepts(getParser(), FabricEventCompatHandles.EnchantPrepare.class);
 	}
 
 	@Override

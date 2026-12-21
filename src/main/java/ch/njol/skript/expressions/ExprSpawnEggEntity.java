@@ -18,6 +18,8 @@ import org.jetbrains.annotations.Nullable;
 import org.skriptlang.skript.fabric.compat.FabricEntitySnapshot;
 import org.skriptlang.skript.lang.event.SkriptEvent;
 
+import java.util.function.Function;
+
 public class ExprSpawnEggEntity extends SimpleExpression<FabricEntitySnapshot> {
 
 	static {
@@ -41,17 +43,27 @@ public class ExprSpawnEggEntity extends SimpleExpression<FabricEntitySnapshot> {
 		java.util.List<FabricEntitySnapshot> snapshots = new java.util.ArrayList<>();
 		for (Object obj : objects) {
 			if (obj instanceof ItemStack stack && stack.getItem() instanceof SpawnEggItem) {
-				TypedEntityData<EntityType<?>> entityData = stack.get(DataComponents.ENTITY_DATA);
-				EntityType<?> type = entityData != null ? entityData.type() : SpawnEggItem.getType(stack);
-				if (type == null) {
-					continue;
-				}
-				CompoundTag tag = entityData != null ? entityData.copyTagWithoutId() : new CompoundTag();
-				tag.putString("id", EntityType.getKey(type).toString());
-				snapshots.add(FabricEntitySnapshot.of(tag, type));
+				FabricEntitySnapshot snapshot = read(stack);
+				if (snapshot != null) snapshots.add(snapshot);
 			}
 		}
 		return snapshots.toArray(new FabricEntitySnapshot[0]);
+	}
+
+	private static @Nullable FabricEntitySnapshot read(ItemStack stack) {
+		TypedEntityData<EntityType<?>> data = stack.get(DataComponents.ENTITY_DATA);
+		EntityType<?> type = data != null ? data.type() : SpawnEggItem.getType(stack);
+		if (type == null) return null;
+		return FabricEntitySnapshot.of(data != null ? data.copyTagWithoutId() : new CompoundTag(), type);
+	}
+
+	private static @Nullable FabricEntitySnapshot snapshotOf(@Nullable Object value) {
+		if (value instanceof FabricEntitySnapshot snapshot) return snapshot;
+		return value instanceof Entity entity ? FabricEntitySnapshot.of(entity) : null;
+	}
+
+	private static void write(ItemStack stack, FabricEntitySnapshot snapshot) {
+		stack.set(DataComponents.ENTITY_DATA, TypedEntityData.of(snapshot.getEntityType(), snapshot.copyForSpawnEgg()));
 	}
 
 	@Override
@@ -63,20 +75,22 @@ public class ExprSpawnEggEntity extends SimpleExpression<FabricEntitySnapshot> {
 
 	@Override
 	public void change(SkriptEvent event, Object @Nullable [] delta, ChangeMode mode) {
-		if (delta == null || delta.length == 0) return;
-
-		FabricEntitySnapshot snapshot = null;
-		if (delta[0] instanceof FabricEntitySnapshot snap) {
-			snapshot = snap;
-		} else if (delta[0] instanceof Entity entity) {
-			snapshot = FabricEntitySnapshot.of(entity);
-		}
+		if (mode != ChangeMode.SET || delta == null || delta.length == 0) return;
+		FabricEntitySnapshot snapshot = snapshotOf(delta[0]);
 		if (snapshot == null) return;
-
 		for (Object obj : items.getArray(event)) {
-			if (obj instanceof ItemStack stack && stack.getItem() instanceof SpawnEggItem) {
-				stack.set(DataComponents.ENTITY_DATA, TypedEntityData.of(snapshot.getEntityType(), snapshot.getData()));
-			}
+			if (obj instanceof ItemStack stack && stack.getItem() instanceof SpawnEggItem) write(stack, snapshot);
+		}
+	}
+
+	@Override
+	public <R> void changeInPlace(SkriptEvent event, Function<FabricEntitySnapshot, R> changeFunction, boolean getAll) {
+		for (Object obj : getAll ? items.getAll(event) : items.getArray(event)) {
+			if (!(obj instanceof ItemStack stack && stack.getItem() instanceof SpawnEggItem)) continue;
+			FabricEntitySnapshot current = read(stack);
+			if (current == null) continue;
+			FabricEntitySnapshot next = snapshotOf(changeFunction.apply(current));
+			if (next != null) write(stack, next);
 		}
 	}
 

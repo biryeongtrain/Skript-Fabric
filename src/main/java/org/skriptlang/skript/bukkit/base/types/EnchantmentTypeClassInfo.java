@@ -3,46 +3,38 @@ package org.skriptlang.skript.bukkit.base.types;
 import ch.njol.skript.classes.ClassInfo;
 import ch.njol.skript.lang.ParseContext;
 import ch.njol.skript.registrations.Classes;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.world.item.enchantment.Enchantment;
 import org.jetbrains.annotations.Nullable;
 import org.skriptlang.skript.fabric.compat.EnchantmentType;
+import org.skriptlang.skript.lang.event.SkriptEvent;
 
-/**
- * Registers the EnchantmentType type so strings like "sharpness 5" can be parsed.
- * Delegates enchantment name parsing to the Enchantment ClassInfo parser.
- * If no level is specified, defaults to 1.
- */
 public final class EnchantmentTypeClassInfo {
+
+	public static @Nullable EnchantmentType parse(String input, HolderLookup.@Nullable Provider provider) {
+		String name = input.trim();
+		if (name.isEmpty()) return null;
+		int level = 1;
+		int lastSpace = name.lastIndexOf(' ');
+		if (lastSpace > 0) {
+			try {
+				level = Integer.parseInt(name.substring(lastSpace + 1));
+				name = name.substring(0, lastSpace).trim();
+			} catch (NumberFormatException ignored) {
+				// Multi-word enchantment name with no level.
+			}
+		}
+		if (level < 1 || level > Enchantment.MAX_LEVEL) return null;
+		var holder = EnchantmentClassInfo.parseHolder(name, provider);
+		return holder == null ? null : new EnchantmentType(holder, level);
+	}
 
 	public static void register() {
 		ClassInfo<EnchantmentType> info = new ClassInfo<>(EnchantmentType.class);
 		info.setParser(new ClassInfo.Parser<>() {
 			@Override
 			public @Nullable EnchantmentType parse(String input, ParseContext context) {
-				String trimmed = input.trim();
-				if (trimmed.isEmpty()) return null;
-
-				// Try to split off trailing number as level
-				String enchantName = trimmed;
-				int level = 1;
-
-				int lastSpace = trimmed.lastIndexOf(' ');
-				if (lastSpace > 0) {
-					String possibleLevel = trimmed.substring(lastSpace + 1);
-					try {
-						level = Integer.parseInt(possibleLevel);
-						enchantName = trimmed.substring(0, lastSpace).trim();
-					} catch (NumberFormatException ignored) {
-						// Entire string is the enchantment name, level stays 1
-					}
-				}
-
-				if (level < 1) level = 1;
-
-				Enchantment enchantment = Classes.parse(enchantName, Enchantment.class, ParseContext.DEFAULT);
-				if (enchantment == null) return null;
-
-				return new EnchantmentType(enchantment, level);
+				return EnchantmentTypeClassInfo.parse(input, EnchantmentClassInfo.registries(SkriptEvent.EMPTY));
 			}
 
 			@Override

@@ -8,6 +8,7 @@ import ch.njol.skript.lang.util.SimpleExpression;
 import ch.njol.util.Kleenean;
 import org.jetbrains.annotations.Nullable;
 import org.skriptlang.skript.fabric.compat.FabricEventCompatHandles;
+import org.skriptlang.skript.fabric.events.FabricScriptEvent;
 import org.skriptlang.skript.lang.event.SkriptEvent;
 
 /**
@@ -25,19 +26,19 @@ public class ExprEnchantmentOffer extends SimpleExpression<Long> {
 		);
 	}
 
-	private @Nullable Expression<Number> offerNumber;
+	private @Nullable Expression<?> offerNumber;
 	private boolean all;
 
-	@SuppressWarnings("unchecked")
 	@Override
 	public boolean init(Expression<?>[] exprs, int matchedPattern, Kleenean isDelayed, ParseResult parseResult) {
 		if (matchedPattern == 0) {
 			all = true;
 		} else {
-			offerNumber = (Expression<Number>) exprs[0];
+			if (exprs.length == 0 || exprs[0] == null) return false;
+			offerNumber = exprs[0];
 			all = false;
 		}
-		return true;
+		return FabricScriptEvent.accepts(getParser(), FabricEventCompatHandles.EnchantPrepare.class);
 	}
 
 	@Override
@@ -59,15 +60,15 @@ public class ExprEnchantmentOffer extends SimpleExpression<Long> {
 			return new Long[0];
 
 		if (offerNumber.isSingle()) {
-			Number num = offerNumber.getSingle(event);
-			if (num == null) return new Long[0];
+			if (!(offerNumber.getSingle(event) instanceof Number num)) return new Long[0];
 			int index = num.intValue();
 			if (index < 1 || index > costs.length) return new Long[0];
 			return new Long[]{(long) costs[index - 1]};
 		}
 
 		java.util.List<Long> offers = new java.util.ArrayList<>();
-		for (Number n : offerNumber.getArray(event)) {
+		for (Object value : offerNumber.getArray(event)) {
+			if (!(value instanceof Number n)) continue;
 			int i = n.intValue();
 			if (i >= 1 && i <= costs.length) {
 				offers.add((long) costs[i - 1]);

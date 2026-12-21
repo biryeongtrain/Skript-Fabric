@@ -9,6 +9,7 @@ import ch.njol.util.Kleenean;
 import net.minecraft.world.Container;
 import org.jetbrains.annotations.Nullable;
 import org.skriptlang.skript.fabric.compat.FabricEventCompatHandles;
+import org.skriptlang.skript.fabric.events.FabricScriptEvent;
 import org.skriptlang.skript.lang.event.SkriptEvent;
 
 public class ExprEvtInitiator extends SimpleExpression<Container> {
@@ -20,7 +21,7 @@ public class ExprEvtInitiator extends SimpleExpression<Container> {
 
 	@Override
 	public boolean init(Expression<?>[] exprs, int matchedPattern, Kleenean isDelayed, ParseResult parseResult) {
-		return true;
+		return FabricScriptEvent.accepts(getParser(), FabricEventCompatHandles.InventoryMove.class);
 	}
 
 	@Override

@@ -5,13 +5,17 @@ import ch.njol.skript.lang.Effect;
 import ch.njol.skript.lang.Expression;
 import ch.njol.skript.lang.SkriptParser.ParseResult;
 import ch.njol.util.Kleenean;
-import net.minecraft.core.Holder;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
+import net.minecraft.world.item.enchantment.EnchantmentInstance;
 import net.minecraft.world.item.enchantment.ItemEnchantments;
 import org.jetbrains.annotations.Nullable;
+import org.skriptlang.skript.bukkit.base.types.EnchantmentClassInfo;
 import org.skriptlang.skript.fabric.compat.EnchantmentType;
 import org.skriptlang.skript.lang.event.SkriptEvent;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Enchant or disenchant items.
@@ -34,40 +38,48 @@ public class EffEnchant extends Effect {
 	}
 
 	private int pattern;
-	private @Nullable Expression<ItemStack> items;
-	private @Nullable Expression<EnchantmentType> enchantments;
+	private @Nullable Expression<?> items;
+	private @Nullable Expression<?> enchantments;
 
-	@SuppressWarnings("unchecked")
 	@Override
 	public boolean init(Expression<?>[] exprs, int matchedPattern, Kleenean isDelayed, ParseResult parseResult) {
+		if (matchedPattern != ENCHANT && matchedPattern != DISENCHANT) return false;
+		if (exprs.length == 0 || exprs[0] == null || !ItemStack.class.isAssignableFrom(exprs[0].getReturnType()))
+			return false;
+		if (matchedPattern == ENCHANT && (exprs.length < 2 || exprs[1] == null
+				|| !EnchantmentType.class.isAssignableFrom(exprs[1].getReturnType()))) return false;
 		pattern = matchedPattern;
-		items = (Expression<ItemStack>) exprs[0];
-		if (matchedPattern == ENCHANT) {
-			enchantments = (Expression<EnchantmentType>) exprs[1];
-		}
+		items = exprs[0];
+		enchantments = pattern == ENCHANT ? exprs[1] : null;
 		return true;
 	}
 
 	@Override
 	protected void execute(SkriptEvent event) {
-		ItemStack[] stacks = items != null ? items.getArray(event) : null;
-		if (stacks == null) return;
+		Object[] stacks = items == null ? null : items.getArray(event);
+		if (stacks == null || stacks.length == 0) return;
 
+		List<EnchantmentInstance> resolved = new ArrayList<>();
 		if (pattern == ENCHANT) {
-			EnchantmentType[] types = enchantments != null ? enchantments.getArray(event) : null;
+			Object[] types = enchantments == null ? null : enchantments.getArray(event);
 			if (types == null) return;
-
-			for (ItemStack stack : stacks) {
-				for (EnchantmentType type : types) {
-					EnchantmentHelper.updateEnchantments(stack, mutable ->
-							mutable.set(Holder.direct(type.enchantment()), type.level())
-					);
-				}
+			var registries = EnchantmentClassInfo.registries(event);
+			for (Object value : types) {
+				if (!(value instanceof EnchantmentType type)) continue;
+				EnchantmentInstance instance = type.toInstance(registries);
+				if (instance != null) resolved.add(instance);
 			}
-		} else {
-			// DISENCHANT
-			for (ItemStack stack : stacks) {
+			if (resolved.isEmpty()) return;
+		}
+
+		for (Object value : stacks) {
+			if (!(value instanceof ItemStack stack) || stack.isEmpty()) continue;
+			if (pattern == DISENCHANT) {
 				EnchantmentHelper.setEnchantments(stack, ItemEnchantments.EMPTY);
+			} else {
+				EnchantmentHelper.updateEnchantments(stack, mutable -> {
+					for (EnchantmentInstance instance : resolved) mutable.set(instance.enchantment(), instance.level());
+				});
 			}
 		}
 	}

@@ -9,6 +9,7 @@ import ch.njol.skript.lang.util.SimpleExpression;
 import ch.njol.util.Kleenean;
 import org.jetbrains.annotations.Nullable;
 import org.skriptlang.skript.fabric.compat.FabricEventCompatHandles;
+import org.skriptlang.skript.fabric.events.FabricScriptEvent;
 import org.skriptlang.skript.lang.event.SkriptEvent;
 
 public class ExprEnchantingExpCost extends SimpleExpression<Long> {
@@ -20,7 +21,7 @@ public class ExprEnchantingExpCost extends SimpleExpression<Long> {
 
 	@Override
 	public boolean init(Expression<?>[] exprs, int matchedPattern, Kleenean isDelayed, ParseResult parseResult) {
-		return true;
+		return FabricScriptEvent.accepts(getParser(), FabricEventCompatHandles.EnchantApply.class);
 	}
 
 	@Override
@@ -42,11 +43,11 @@ public class ExprEnchantingExpCost extends SimpleExpression<Long> {
 
 	@Override
 	public void change(SkriptEvent event, Object @Nullable [] delta, ChangeMode mode) {
-		if (delta == null) return;
+		if (delta == null || delta.length == 0 || !(delta[0] instanceof Number number)) return;
 		Object handle = event.handle();
 		if (!(handle instanceof FabricEventCompatHandles.EnchantApply apply)) return;
 
-		int cost = ((Number) delta[0]).intValue();
+		int cost = number.intValue();
 		switch (mode) {
 			case SET -> apply.setExpLevelCost(cost);
 			case ADD -> apply.setExpLevelCost(apply.expLevelCost() + cost);

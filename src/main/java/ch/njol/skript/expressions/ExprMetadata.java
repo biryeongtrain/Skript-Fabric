@@ -12,8 +12,6 @@ import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.UnknownNullability;
 import org.skriptlang.skript.fabric.compat.FabricMetadataStore;
 import org.skriptlang.skript.lang.arithmetic.Arithmetics;
-import org.skriptlang.skript.lang.arithmetic.Operation;
-import org.skriptlang.skript.lang.arithmetic.OperationInfo;
 import org.skriptlang.skript.lang.arithmetic.Operator;
 import org.skriptlang.skript.lang.converter.Converters;
 import org.skriptlang.skript.lang.event.SkriptEvent;
@@ -22,6 +20,7 @@ import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Function;
 
 public class ExprMetadata<T> extends SimpleExpression<T> {
 
@@ -37,7 +36,7 @@ public class ExprMetadata<T> extends SimpleExpression<T> {
 	private final Class<? extends T>[] types;
 	private final Class<T> superType;
 
-	private @UnknownNullability Expression<String> keys;
+	private @UnknownNullability Expression<?> keys;
 	private @UnknownNullability Expression<?> holders;
 
 	public ExprMetadata() {
@@ -58,19 +57,20 @@ public class ExprMetadata<T> extends SimpleExpression<T> {
 	}
 
 	@Override
-	@SuppressWarnings("unchecked")
 	public boolean init(Expression<?>[] exprs, int matchedPattern, Kleenean isDelayed, ParseResult parseResult) {
 		holders = exprs[matchedPattern ^ 1];
-		keys = (Expression<String>) exprs[matchedPattern];
+		keys = exprs[matchedPattern];
 		return true;
 	}
 
 	@Override
 	protected T @Nullable [] get(SkriptEvent event) {
 		List<Object> values = new ArrayList<>();
-		String[] keys = this.keys.getArray(event);
+		Object[] keys = this.keys.getArray(event);
 		for (Object holder : holders.getArray(event)) {
-			for (String key : keys) {
+			if (holder == null) continue;
+			for (Object candidate : keys) {
+				if (!(candidate instanceof String key)) continue;
 				Object value = FabricMetadataStore.get(holder, key);
 				if (value != null)
 					values.add(value);
@@ -94,34 +94,47 @@ public class ExprMetadata<T> extends SimpleExpression<T> {
 
 	@Override
 	public void change(SkriptEvent event, Object @Nullable [] delta, ChangeMode mode) {
-		String[] keys = this.keys.getArray(event);
+		if (mode != ChangeMode.DELETE && (delta == null || delta.length == 0 || delta[0] == null)) return;
+		Object[] names = keys.getArray(event);
 		for (Object holder : holders.getArray(event)) {
-			for (String key : keys) {
+			if (holder == null) continue;
+			for (Object name : names) {
+				if (!(name instanceof String key)) continue;
 				switch (mode) {
 					case SET -> FabricMetadataStore.set(holder, key, delta[0]);
 					case ADD, REMOVE -> {
-						assert delta != null;
-						Operator operator = mode == ChangeMode.ADD ? Operator.ADDITION : Operator.SUBTRACTION;
-						Object value = FabricMetadataStore.get(holder, key);
-						OperationInfo<?, ?, ?> info;
-						if (value != null) {
-							info = Arithmetics.getOperationInfo(operator, value.getClass(), delta[0].getClass());
-							if (info == null)
-								continue;
-						} else {
-							info = Arithmetics.getOperationInfo(operator, delta[0].getClass(), delta[0].getClass());
-							if (info == null)
-								continue;
-							value = Arithmetics.getDefaultValue(info.left());
-							if (value == null)
-								continue;
-						}
-						//noinspection unchecked,rawtypes
-						Object newValue = ((Operation) info.operation()).calculate(value, delta[0]);
-						FabricMetadataStore.set(holder, key, newValue);
+						Operator op = mode == ChangeMode.ADD ? Operator.ADDITION : Operator.SUBTRACTION;
+						FabricMetadataStore.update(holder, key, old -> calculate(op, old, delta[0]));
 					}
 					case DELETE -> FabricMetadataStore.remove(holder, key);
 				}
+			}
+		}
+	}
+
+	private static @Nullable Object calculate(Operator op, @Nullable Object old, Object delta) {
+		Object left = old;
+		if (left == null) {
+			var info = Arithmetics.getOperationInfo(op, delta.getClass(), delta.getClass());
+			if (info == null) return null;
+			left = Arithmetics.getDefaultValue(info.left());
+			if (left == null) return null;
+		}
+		Object result = Arithmetics.calculateUnsafe(op, left, delta);
+		return result == null ? old : result;
+	}
+
+	@Override
+	public <R> void changeInPlace(SkriptEvent event, Function<T, R> changeFunction, boolean getAll) {
+		Object[] names = getAll ? keys.getAll(event) : keys.getArray(event);
+		for (Object holder : getAll ? holders.getAll(event) : holders.getArray(event)) {
+			if (holder == null) continue;
+			for (Object name : names) {
+				if (!(name instanceof String key)) continue;
+				T value = Converters.convert(FabricMetadataStore.get(holder, key), types);
+				if (value == null) continue;
+				R replacement = changeFunction.apply(value);
+				if (replacement != null) FabricMetadataStore.set(holder, key, replacement);
 			}
 		}
 	}

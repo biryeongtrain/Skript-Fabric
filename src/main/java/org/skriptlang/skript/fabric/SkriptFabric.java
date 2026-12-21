@@ -3,6 +3,7 @@ package org.skriptlang.skript.fabric;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import org.skriptlang.skript.bukkit.base.types.EnchantmentClassInfo;
+import org.skriptlang.skript.fabric.compat.FabricMetadataStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -24,6 +25,7 @@ public final class SkriptFabric implements ModInitializer {
         });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
             EnchantmentClassInfo.setServer(null);
+            FabricMetadataStore.clearAll();
         });
 
         LOGGER.info("Skript-Fabric initialized.");

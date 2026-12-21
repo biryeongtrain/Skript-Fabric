@@ -10,8 +10,10 @@ import ch.njol.util.Kleenean;
 import net.minecraft.server.level.ServerPlayer;
 import org.jetbrains.annotations.Nullable;
 import org.skriptlang.skript.fabric.compat.FabricPlayerEventHandles;
+import org.skriptlang.skript.fabric.events.FabricScriptEvent;
 import org.skriptlang.skript.lang.event.SkriptEvent;
 
+import java.util.HashSet;
 import java.util.Set;
 
 public class ExprChatRecipients extends SimpleExpression<ServerPlayer> {
@@ -38,7 +40,7 @@ public class ExprChatRecipients extends SimpleExpression<ServerPlayer> {
 
 	@Override
 	public boolean init(Expression<?>[] exprs, int matchedPattern, Kleenean isDelayed, ParseResult parseResult) {
-		return true;
+		return FabricScriptEvent.accepts(getParser(), FabricPlayerEventHandles.Chat.class);
 	}
 
 	@Override
@@ -62,27 +64,20 @@ public class ExprChatRecipients extends SimpleExpression<ServerPlayer> {
 		if (!(handle instanceof FabricPlayerEventHandles.Chat chat))
 			return;
 
-		final ServerPlayer[] recipients = delta != null ? java.util.Arrays.stream(delta)
-				.filter(o -> o instanceof ServerPlayer)
-				.map(o -> (ServerPlayer) o)
-				.toArray(ServerPlayer[]::new) : new ServerPlayer[0];
-
+		if (mode == ChangeMode.RESET || mode == ChangeMode.DELETE) {
+			chat.recipients().clear();
+			return;
+		}
+		if (delta == null || delta.length == 0) return;
+		Set<ServerPlayer> recipients = new HashSet<>();
+		for (Object value : delta) {
+			if (value instanceof ServerPlayer player) recipients.add(player);
+		}
+		if (recipients.isEmpty()) return;
 		switch (mode) {
-			case REMOVE -> {
-				for (ServerPlayer player : recipients)
-					chat.recipients().remove(player);
-			}
-			case ADD -> {
-				for (ServerPlayer player : recipients)
-					chat.recipients().add(player);
-			}
-			case SET -> {
-				chat.recipients().clear();
-				for (ServerPlayer player : recipients)
-					chat.recipients().add(player);
-			}
-			case RESET, DELETE -> chat.recipients().clear();
+			case REMOVE -> chat.recipients().removeAll(recipients);
+			case ADD -> chat.recipients().addAll(recipients);
+			case SET -> chat.setRecipients(recipients);
 		}
 	}
-
 }

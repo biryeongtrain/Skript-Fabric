@@ -11,7 +11,6 @@ import org.skriptlang.skript.lang.event.SkriptEvent;
 import org.skriptlang.skript.util.event.EventRegistry;
 
 import java.util.Map;
-import java.util.Set;
 
 /**
  * Central dispatch point for Fabric events that map to Skript events.
@@ -20,6 +19,10 @@ import java.util.Set;
 public final class SkriptFabricEventBridge {
 
 	private SkriptFabricEventBridge() {}
+
+	private static SkriptEvent context(Object handle, @Nullable ServerLevel level, @Nullable ServerPlayer player) {
+		return new SkriptEvent(handle, level != null ? level.getServer() : null, level, player);
+	}
 
 	// Enchant events
 	public static final EventRegistry<SkriptEvent> ENCHANT_PREPARE = new EventRegistry<>();
@@ -34,24 +37,22 @@ public final class SkriptFabricEventBridge {
 	// Chat event
 	public static final EventRegistry<SkriptEvent> CHAT = new EventRegistry<>();
 
-	public static void dispatchEnchantPrepare(ServerLevel level, ServerPlayer player, ItemStack item, int bonus, int[] costs) {
-		var handle = new FabricEventCompatHandles.EnchantPrepare(level, player, item, bonus, costs);
-		var event = new SkriptEvent(handle, level.getServer(), level, player);
-		ENCHANT_PREPARE.fire(event);
+	public static FabricEventCompatHandles.EnchantPrepare dispatchEnchantPrepare(ServerLevel level, ServerPlayer player, ItemStack item, int bonus, int[] costs) {
+		var handle = new FabricEventCompatHandles.EnchantPrepare(level, player, item, bonus, costs.clone());
+		ENCHANT_PREPARE.fire(context(handle, level, player));
+		return handle;
 	}
 
-	public static void dispatchEnchantApply(ServerLevel level, ServerPlayer player, ItemStack item,
+	public static FabricEventCompatHandles.EnchantApply dispatchEnchantApply(ServerLevel level, ServerPlayer player, ItemStack item,
 											Map<Holder<Enchantment>, Integer> enchantments, int expCost) {
 		var handle = new FabricEventCompatHandles.EnchantApply(level, player, item, enchantments, expCost);
-		var event = new SkriptEvent(handle, level.getServer(), level, player);
-		ENCHANT_APPLY.fire(event);
+		ENCHANT_APPLY.fire(context(handle, level, player));
+		return handle;
 	}
 
 	public static FabricEventCompatHandles.Mending dispatchMending(ServerPlayer player, ItemStack item, int repairAmount, int orbExperience) {
 		var handle = new FabricEventCompatHandles.Mending(player, item, repairAmount, orbExperience);
-		var level = player.level();
-		var event = new SkriptEvent(handle, level.getServer(), level, player);
-		MENDING.fire(event);
+		MENDING.fire(context(handle, player.level(), player));
 		return handle;
 	}
 
@@ -59,16 +60,14 @@ public final class SkriptFabricEventBridge {
 											 @Nullable Container source, @Nullable Container destination,
 											 @Nullable Container initiator) {
 		var handle = new FabricEventCompatHandles.InventoryMove(level, item, source, destination, initiator);
-		var event = new SkriptEvent(handle, level.getServer(), level, null);
-		INVENTORY_MOVE.fire(event);
+		INVENTORY_MOVE.fire(context(handle, level, null));
 	}
 
 	public static FabricPlayerEventHandles.Chat dispatchChat(ServerPlayer player, String message) {
 		var level = player.level();
-		var recipients = new java.util.HashSet<>(level.getServer().getPlayerList().getPlayers());
-		var handle = new FabricPlayerEventHandles.Chat(player, message, "<%1$s> %2$s", recipients);
-		var event = new SkriptEvent(handle, level.getServer(), level, player);
-		CHAT.fire(event);
+		var recipients = level.getServer().getPlayerList().getPlayers();
+		var handle = new FabricPlayerEventHandles.Chat(player, message, FabricPlayerEventHandles.Chat.DEFAULT_FORMAT, recipients);
+		CHAT.fire(context(handle, level, player));
 		return handle;
 	}
 

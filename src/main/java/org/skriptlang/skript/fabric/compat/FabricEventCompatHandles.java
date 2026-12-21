@@ -11,50 +11,66 @@ import org.jetbrains.annotations.Nullable;
 import java.util.Map;
 
 /**
- * Event handle records for Fabric events that don't have direct Bukkit equivalents.
+ * Event handles for Fabric events that don't have direct Bukkit equivalents.
  */
 public final class FabricEventCompatHandles {
 
 	private FabricEventCompatHandles() {}
 
-	/**
-	 * Enchantment prepare event handle.
-	 * Dispatched when a player places an item in an enchanting table.
-	 */
-	public record EnchantPrepare(
-			ServerLevel level,
-			ServerPlayer player,
-			ItemStack item,
-			int bonus,
-			int[] costs
-	) {}
-
-	/**
-	 * Enchantment apply event handle.
-	 * Dispatched when a player selects an enchantment in the enchanting table.
-	 */
-	public static final class EnchantApply {
+	public abstract static class Enchant {
 		private final ServerLevel level;
 		private final ServerPlayer player;
-		private final ItemStack item;
-		private final Map<Holder<Enchantment>, Integer> enchantments;
-		private int expLevelCost;
+		private ItemStack item;
 
-		public EnchantApply(ServerLevel level, ServerPlayer player, ItemStack item,
-							Map<Holder<Enchantment>, Integer> enchantments, int expLevelCost) {
+		private Enchant(ServerLevel level, ServerPlayer player, ItemStack item) {
 			this.level = level;
 			this.player = player;
 			this.item = item;
-			this.enchantments = enchantments;
-			this.expLevelCost = expLevelCost;
 		}
 
 		public ServerLevel level() { return level; }
 		public ServerPlayer player() { return player; }
 		public ItemStack item() { return item; }
+
+		public void setItem(ItemStack replacement) {
+			if (replacement != null && !replacement.isEmpty()) item = replacement.copyWithCount(1);
+		}
+	}
+
+	public static final class EnchantPrepare extends Enchant {
+		private final int bonus;
+		private final int[] costs;
+
+		public EnchantPrepare(ServerLevel level, ServerPlayer player, ItemStack item, int bonus, int[] costs) {
+			super(level, player, item);
+			this.bonus = bonus;
+			this.costs = costs;
+		}
+
+		public int bonus() { return bonus; }
+		public int[] costs() { return costs; }
+	}
+
+	public static final class EnchantApply extends Enchant {
+		private final Map<Holder<Enchantment>, Integer> enchantments;
+		private int expLevelCost;
+		private boolean costOverridden;
+
+		public EnchantApply(ServerLevel level, ServerPlayer player, ItemStack item,
+							Map<Holder<Enchantment>, Integer> enchantments, int expLevelCost) {
+			super(level, player, item);
+			this.enchantments = enchantments;
+			this.expLevelCost = expLevelCost;
+		}
+
 		public Map<Holder<Enchantment>, Integer> enchantments() { return enchantments; }
 		public int expLevelCost() { return expLevelCost; }
-		public void setExpLevelCost(int cost) { this.expLevelCost = cost; }
+		public boolean costOverridden() { return costOverridden; }
+
+		public void setExpLevelCost(int cost) {
+			expLevelCost = cost;
+			costOverridden = true;
+		}
 	}
 
 	/**
@@ -64,18 +80,21 @@ public final class FabricEventCompatHandles {
 	public static final class Mending {
 		private final ServerPlayer player;
 		private final ItemStack item;
+		private final int originalRepairAmount;
 		private int repairAmount;
 		private final int orbExperience;
 
 		public Mending(ServerPlayer player, ItemStack item, int repairAmount, int orbExperience) {
 			this.player = player;
 			this.item = item;
+			this.originalRepairAmount = repairAmount;
 			this.repairAmount = repairAmount;
 			this.orbExperience = orbExperience;
 		}
 
 		public ServerPlayer player() { return player; }
 		public ItemStack item() { return item; }
+		public int originalRepairAmount() { return originalRepairAmount; }
 		public int repairAmount() { return repairAmount; }
 		public void setRepairAmount(int amount) { this.repairAmount = amount; }
 		public int orbExperience() { return orbExperience; }

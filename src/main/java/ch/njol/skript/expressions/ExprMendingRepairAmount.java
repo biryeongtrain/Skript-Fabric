@@ -9,6 +9,7 @@ import ch.njol.skript.lang.util.SimpleExpression;
 import ch.njol.util.Kleenean;
 import org.jetbrains.annotations.Nullable;
 import org.skriptlang.skript.fabric.compat.FabricEventCompatHandles;
+import org.skriptlang.skript.fabric.events.FabricScriptEvent;
 import org.skriptlang.skript.lang.event.SkriptEvent;
 
 public class ExprMendingRepairAmount extends SimpleExpression<Long> {
@@ -20,7 +21,7 @@ public class ExprMendingRepairAmount extends SimpleExpression<Long> {
 
 	@Override
 	public boolean init(Expression<?>[] exprs, int matchedPattern, Kleenean isDelayed, ParseResult parseResult) {
-		return true;
+		return FabricScriptEvent.accepts(getParser(), FabricEventCompatHandles.Mending.class);
 	}
 
 	@Override
@@ -45,16 +46,16 @@ public class ExprMendingRepairAmount extends SimpleExpression<Long> {
 		Object handle = event.handle();
 		if (!(handle instanceof FabricEventCompatHandles.Mending mending)) return;
 
-		int newLevel = delta != null ? ((Number) delta[0]).intValue() : 0;
+		if (mode == ChangeMode.RESET) {
+			mending.setRepairAmount(mending.originalRepairAmount());
+			return;
+		}
+		if (delta == null || delta.length == 0 || !(delta[0] instanceof Number number)) return;
+		int amount = number.intValue();
 		switch (mode) {
-			case SET -> mending.setRepairAmount(newLevel);
-			case ADD -> mending.setRepairAmount(mending.repairAmount() + newLevel);
-			case REMOVE -> mending.setRepairAmount(mending.repairAmount() - newLevel);
-			case RESET -> {
-				int repairAmount = mending.orbExperience() * 2;
-				int itemDamage = mending.item().getDamageValue();
-				mending.setRepairAmount(Math.min(itemDamage, repairAmount));
-			}
+			case SET -> mending.setRepairAmount(amount);
+			case ADD -> mending.setRepairAmount(mending.repairAmount() + amount);
+			case REMOVE -> mending.setRepairAmount(mending.repairAmount() - amount);
 		}
 	}
 

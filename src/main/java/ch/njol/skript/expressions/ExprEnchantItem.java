@@ -10,6 +10,7 @@ import ch.njol.util.Kleenean;
 import net.minecraft.world.item.ItemStack;
 import org.jetbrains.annotations.Nullable;
 import org.skriptlang.skript.fabric.compat.FabricEventCompatHandles;
+import org.skriptlang.skript.fabric.events.FabricScriptEvent;
 import org.skriptlang.skript.lang.event.SkriptEvent;
 
 public class ExprEnchantItem extends SimpleExpression<ItemStack> {
@@ -21,18 +22,13 @@ public class ExprEnchantItem extends SimpleExpression<ItemStack> {
 
 	@Override
 	public boolean init(Expression<?>[] exprs, int matchedPattern, Kleenean isDelayed, ParseResult parseResult) {
-		return true;
+		return FabricScriptEvent.accepts(getParser(), FabricEventCompatHandles.EnchantPrepare.class, FabricEventCompatHandles.EnchantApply.class);
 	}
 
 	@Override
 	protected ItemStack @Nullable [] get(SkriptEvent event) {
-		Object handle = event.handle();
-		if (handle instanceof FabricEventCompatHandles.EnchantPrepare prepare) {
-			return new ItemStack[]{prepare.item()};
-		} else if (handle instanceof FabricEventCompatHandles.EnchantApply apply) {
-			return new ItemStack[]{apply.item()};
-		}
-		return null;
+		return event.handle() instanceof FabricEventCompatHandles.Enchant enchant
+				? new ItemStack[]{enchant.item()} : null;
 	}
 
 	@Override
@@ -44,15 +40,8 @@ public class ExprEnchantItem extends SimpleExpression<ItemStack> {
 
 	@Override
 	public void change(SkriptEvent event, Object @Nullable [] delta, ChangeMode mode) {
-		if (delta == null || !(delta[0] instanceof ItemStack newItem)) return;
-		Object handle = event.handle();
-		if (handle instanceof FabricEventCompatHandles.EnchantPrepare prepare) {
-			ItemStack target = prepare.item();
-			target.setCount(newItem.getCount());
-		} else if (handle instanceof FabricEventCompatHandles.EnchantApply apply) {
-			ItemStack target = apply.item();
-			target.setCount(newItem.getCount());
-		}
+		if (mode != ChangeMode.SET || delta == null || delta.length == 0 || !(delta[0] instanceof ItemStack item)) return;
+		if (event.handle() instanceof FabricEventCompatHandles.Enchant enchant) enchant.setItem(item);
 	}
 
 	@Override

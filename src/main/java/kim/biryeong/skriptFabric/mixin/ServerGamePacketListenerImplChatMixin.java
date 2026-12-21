@@ -1,52 +1,65 @@
 package kim.biryeong.skriptFabric.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import net.minecraft.core.Holder;
+import net.minecraft.network.chat.ChatType;
+import net.minecraft.network.chat.ChatTypeDecoration;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.OutgoingChatMessage;
 import net.minecraft.network.chat.PlayerChatMessage;
+import net.minecraft.network.chat.Style;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.server.players.PlayerList;
 import org.skriptlang.skript.fabric.compat.FabricPlayerEventHandles;
 import org.skriptlang.skript.fabric.compat.SkriptFabricEventBridge;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import java.time.Instant;
+import java.util.List;
 
 @Mixin(ServerGamePacketListenerImpl.class)
 public abstract class ServerGamePacketListenerImplChatMixin {
 
-	@Shadow
-	public ServerPlayer player;
-
-	/**
-	 * Intercept chat message broadcasting to dispatch a chat event.
-	 * This allows scripts to modify recipients and format before the message is sent.
-	 */
-	@Inject(method = "broadcastChatMessage", at = @At("HEAD"), cancellable = true)
-	private void skriptFabric$onBroadcastChatMessage(PlayerChatMessage message, CallbackInfo ci) {
+	// Wrap just the broadcast. Returning here still lets vanilla run detectChatRateSpam().
+	@WrapOperation(method = "broadcastChatMessage(Lnet/minecraft/network/chat/PlayerChatMessage;)V",
+			at = @At(value = "INVOKE", target = "Lnet/minecraft/server/players/PlayerList;broadcastChatMessage("
+					+ "Lnet/minecraft/network/chat/PlayerChatMessage;Lnet/minecraft/server/level/ServerPlayer;"
+					+ "Lnet/minecraft/network/chat/ChatType$Bound;)V"))
+	private void skript$broadcast(PlayerList players, PlayerChatMessage message, ServerPlayer sender,
+			ChatType.Bound type, Operation<Void> broadcast) {
 		String content = message.decoratedContent().getString();
-		FabricPlayerEventHandles.Chat chatHandle = SkriptFabricEventBridge.dispatchChat(player, content);
+		var chat = SkriptFabricEventBridge.dispatchChat(sender, content);
+		if (chat.isCancelled()) return;
 
-		if (chatHandle.isCancelled()) {
-			ci.cancel();
+		if (!FabricPlayerEventHandles.Chat.DEFAULT_FORMAT.equals(chat.format())) {
+			String rendered = chat.formatMessage(sender.getDisplayName().getString());
+			message = message.withUnsignedContent(Component.literal(rendered));
+			// The rendered line already includes the sender. Avoid a second vanilla <sender> prefix.
+			var plain = new ChatTypeDecoration("%s", List.of(ChatTypeDecoration.Parameter.CONTENT), Style.EMPTY);
+			type = new ChatType.Bound(Holder.direct(new ChatType(plain, plain)), type.name(), type.targetName());
+		} else if (!content.equals(chat.message())) {
+			message = message.withUnsignedContent(Component.literal(chat.message()));
+		}
+
+		if (chat.recipients().size() == players.getPlayers().size() && chat.recipients().containsAll(players.getPlayers())) {
+			broadcast.call(players, message, sender, type);
 			return;
 		}
 
-		// If recipients or format were modified, we handle custom broadcasting
-		var server = player.level().getServer();
-		if (server != null && (!chatHandle.format().equals("<%1$s> %2$s")
-				|| !chatHandle.message().equals(content)
-				|| chatHandle.recipients().size() != server.getPlayerList().getPlayers().size()
-				|| !chatHandle.recipients().containsAll(server.getPlayerList().getPlayers()))) {
-			ci.cancel();
-			String formatted = chatHandle.format()
-					.replace("%1$s", player.getDisplayName().getString())
-					.replace("%2$s", chatHandle.message());
-			Component formattedComponent = Component.literal(formatted);
-			for (ServerPlayer recipient : chatHandle.recipients()) {
-				recipient.sendSystemMessage(formattedComponent);
-			}
+		boolean trusted = message.hasSignature() && !message.hasExpiredServer(Instant.now());
+		sender.level().getServer().logChatMessage(message.decoratedContent(), type, trusted ? null : "Not Secure");
+		OutgoingChatMessage outgoing = OutgoingChatMessage.create(message);
+		boolean fullyFiltered = false;
+		for (ServerPlayer recipient : players.getPlayers()) {
+			if (!chat.recipients().contains(recipient)) continue;
+			boolean filtered = sender.shouldFilterMessageTo(recipient);
+			recipient.sendChatMessage(outgoing, filtered, type);
+			fullyFiltered |= filtered && message.isFullyFiltered();
 		}
+		// Only the vanilla filtering notice is a system message.
+		if (fullyFiltered) sender.sendSystemMessage(PlayerList.CHAT_FILTERED_FULL);
 	}
-
 }
