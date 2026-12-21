@@ -4,6 +4,8 @@ import ch.njol.skript.classes.Changer.ChangeMode;
 import ch.njol.skript.classes.Changer.ChangerUtils;
 import ch.njol.skript.lang.simplification.Simplifiable;
 import ch.njol.skript.lang.util.ConvertedExpression;
+import ch.njol.skript.lang.util.SimpleExpression;
+import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -36,11 +38,20 @@ public interface Expression<T> extends SyntaxElement, Debuggable, Loopable<T>, S
 
     @SuppressWarnings("unchecked")
     default T[] getArray(SkriptEvent event) {
-        T value = getSingle(event);
-        if (value == null) {
-            return (T[]) new Object[0];
+        // The two defaults adapt either implementation. At least one must be concrete.
+        try {
+            if (getClass().getMethod("getSingle", SkriptEvent.class).getDeclaringClass() == Expression.class) {
+                throw new UnsupportedOperationException("An expression must implement getSingle or getArray");
+            }
+        } catch (NoSuchMethodException impossible) {
+            throw new AssertionError(impossible);
         }
-        return (T[]) new Object[]{value};
+        T value = getSingle(event);
+        T[] values = (T[]) Array.newInstance(getReturnType(), value == null ? 0 : 1);
+        if (value != null) {
+            values[0] = value;
+        }
+        return values;
     }
 
     default T[] getAll(SkriptEvent event) {
@@ -84,11 +95,7 @@ public interface Expression<T> extends SyntaxElement, Debuggable, Loopable<T>, S
     }
 
     default boolean check(SkriptEvent event, Predicate<? super T> checker) {
-        if (getAnd()) {
-            return stream(event).anyMatch(checker);
-        }
-        T single = getSingle(event);
-        return single != null && checker.test(single);
+        return SimpleExpression.check(getAll(event), checker, false, getAnd());
     }
 
     @SuppressWarnings("unchecked")

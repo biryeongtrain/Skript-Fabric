@@ -23,7 +23,6 @@ public class ExpressionList<T> implements Expression<T> {
     private final Class<T> returnType;
     private final Class<?>[] possibleReturnTypes;
     protected boolean and;
-    private final boolean single;
     private final @Nullable ExpressionList<?> source;
 
     public ExpressionList(Expression<? extends T>[] expressions, Class<T> returnType, boolean and) {
@@ -49,7 +48,6 @@ public class ExpressionList<T> implements Expression<T> {
         this.returnType = returnType;
         this.possibleReturnTypes = uniqueTypes(possibleReturnTypes);
         this.and = and;
-        this.single = !and && Arrays.stream(this.expressions).allMatch(Expression::isSingle);
         this.source = source;
     }
 
@@ -78,7 +76,7 @@ public class ExpressionList<T> implements Expression<T> {
 
     @Override
     public @Nullable T getSingle(SkriptEvent event) {
-        if (!single) {
+        if (!isSingle()) {
             throw new UnsupportedOperationException("ExpressionList is not single");
         }
         Expression<? extends T> expression = selectExpression();
@@ -88,7 +86,7 @@ public class ExpressionList<T> implements Expression<T> {
     @Override
     public T[] getArray(SkriptEvent event) {
         if (and) {
-            return getAll(event);
+            return concatenate(event, false);
         }
         Expression<? extends T> expression = selectExpression();
         if (expression == null) {
@@ -101,9 +99,13 @@ public class ExpressionList<T> implements Expression<T> {
 
     @Override
     public T[] getAll(SkriptEvent event) {
+        return concatenate(event, true);
+    }
+
+    private T[] concatenate(SkriptEvent event, boolean all) {
         List<T> values = new ArrayList<>();
         for (Expression<? extends T> expression : expressions) {
-            values.addAll(Arrays.asList(expression.getAll(event)));
+            values.addAll(Arrays.asList(all ? expression.getAll(event) : expression.getArray(event)));
         }
         @SuppressWarnings("unchecked")
         T[] array = values.toArray((T[]) Array.newInstance(returnType, values.size()));
@@ -143,25 +145,14 @@ public class ExpressionList<T> implements Expression<T> {
 
     @Override
     public boolean isSingle() {
-        return single;
+        return !and && Arrays.stream(expressions).allMatch(Expression::isSingle);
     }
 
     @Override
-    public boolean check(SkriptEvent event, Predicate<? super T> checker, boolean negated) {
-        if (and) {
-            for (Expression<? extends T> expression : expressions) {
-                if (expression.check(event, checker) ^ negated) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        Expression<? extends T> expression = selectExpression();
-        if (expression == null) {
-            return false;
-        }
-        return expression.check(event, checker) ^ negated;
+    public boolean check(SkriptEvent event, Predicate<? super T> checker) {
+        return and
+                ? Arrays.stream(expressions).allMatch(expression -> expression.check(event, checker))
+                : Arrays.stream(expressions).anyMatch(expression -> expression.check(event, checker));
     }
 
     @Override
@@ -223,12 +214,15 @@ public class ExpressionList<T> implements Expression<T> {
                 accepted = Arrays.copyOf(candidate, candidate.length);
                 continue;
             }
+            if (accepted.length == 0 && candidate.length == 0) {
+                continue;
+            }
             accepted = intersectAcceptedTypes(accepted, candidate);
             if (accepted.length == 0) {
-                return accepted;
+                return null;
             }
         }
-        return accepted == null ? new Class<?>[0] : accepted;
+        return accepted;
     }
 
     private static Class<?>[] intersectAcceptedTypes(Class<?>[] first, Class<?>[] second) {

@@ -3,19 +3,21 @@ package ch.njol.skript.lang;
 import ch.njol.skript.Skript;
 import ch.njol.skript.classes.Changer.ChangeMode;
 import ch.njol.skript.lang.SkriptParser.ParseResult;
-import ch.njol.skript.registrations.Classes;
 import ch.njol.skript.util.StringMode;
 import ch.njol.skript.util.Utils;
 import ch.njol.skript.variables.Variables;
 import ch.njol.util.Kleenean;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Array;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.WeakHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.skriptlang.skript.lang.converter.Converters;
@@ -41,7 +43,13 @@ public class Variable<T> implements Expression<T>, KeyReceiverExpression<T>, Key
     private final boolean list;
 
     private final @Nullable Variable<?> source;
-    private final Map<SkriptEvent, String[]> cache = java.util.Collections.synchronizedMap(new WeakHashMap<>());
+    private final ThreadLocal<PendingKeys> pendingKeys = new ThreadLocal<>();
+
+    private record PendingKeys(WeakReference<SkriptEvent> event, long revision, String[] keys) {
+    }
+
+    private record ListSnapshot<T>(T[] values, String[] keys) {
+    }
 
     @SuppressWarnings("unchecked")
     private Variable(
@@ -241,20 +249,25 @@ public class Variable<T> implements Expression<T>, KeyReceiverExpression<T>, Key
             one[0] = single;
             return one;
         }
+        long revision = Variables.modificationCount();
+        ListSnapshot<T> snapshot = snapshot(event);
+        pendingKeys.set(new PendingKeys(new WeakReference<>(event), revision, snapshot.keys()));
+        return snapshot.values();
+    }
+
+    private ListSnapshot<T> snapshot(SkriptEvent event) {
         String prefix = listPrefix(event);
-        Map<String, Object> values = Variables.getVariablesWithPrefix(prefix, event, local);
-        List<T> converted = new ArrayList<>(values.size());
-        for (Object value : values.values()) {
-            T parsed = convertValue(value);
-            if (parsed != null) {
-                converted.add(parsed);
+        Map<String, Object> entries = Variables.getVariablesWithPrefix(prefix, event, local);
+        List<T> values = new ArrayList<>(entries.size());
+        List<String> keys = new ArrayList<>(entries.size());
+        entries.forEach((key, value) -> {
+            T converted = convertValue(value);
+            if (converted != null) {
+                values.add(converted);
+                keys.add(key.substring(prefix.length()));
             }
-        }
-        T[] array = newArray(converted.size());
-        for (int i = 0; i < converted.size(); i++) {
-            array[i] = converted.get(i);
-        }
-        return array;
+        });
+        return new ListSnapshot<>(values.toArray(this::newArray), keys.toArray(String[]::new));
     }
 
     @Override
@@ -267,17 +280,22 @@ public class Variable<T> implements Expression<T>, KeyReceiverExpression<T>, Key
         if (!list) {
             throw new IllegalStateException("Non-list variables do not expose keys");
         }
-        String[] cached = cache.get(event);
-        if (cached != null) {
-            return Arrays.copyOf(cached, cached.length);
+        // Pair a value read with its keys once, unless another writer invalidated it.
+        PendingKeys pending = pendingKeys.get();
+        pendingKeys.remove();
+        if (pending != null && pending.event().refersTo(event) && pending.revision() == Variables.modificationCount()) {
+            return pending.keys();
         }
-        String prefix = listPrefix(event);
-        Map<String, Object> values = Variables.getVariablesWithPrefix(prefix, event, local);
-        String[] keys = values.keySet().stream()
-                .map(fullKey -> fullKey.substring(prefix.length()))
-                .toArray(String[]::new);
-        cache.put(event, keys);
-        return Arrays.copyOf(keys, keys.length);
+        return snapshot(event).keys();
+    }
+
+    @Override
+    public Iterator<KeyedValue<T>> keyedIterator(SkriptEvent event) {
+        if (!list) {
+            throw new IllegalStateException("Non-list variables do not expose keys");
+        }
+        ListSnapshot<T> snapshot = snapshot(event);
+        return Arrays.asList(KeyedValue.zip(snapshot.values(), snapshot.keys())).iterator();
     }
 
     @Override
@@ -297,7 +315,6 @@ public class Variable<T> implements Expression<T>, KeyReceiverExpression<T>, Key
 
     @Override
     public void change(SkriptEvent event, Object @Nullable [] delta, ChangeMode mode) {
-        cache.remove(event);
         if (list) {
             changeList(event, delta, mode, null);
             return;
@@ -307,7 +324,6 @@ public class Variable<T> implements Expression<T>, KeyReceiverExpression<T>, Key
 
     @Override
     public void change(SkriptEvent event, Object @NotNull [] delta, ChangeMode mode, @NotNull String @NotNull [] keys) {
-        cache.remove(event);
         if (!list) {
             change(event, delta, mode);
             return;
@@ -345,131 +361,129 @@ public class Variable<T> implements Expression<T>, KeyReceiverExpression<T>, Key
         return list && input != null && input.equalsIgnoreCase("index");
     }
 
+    @Override
+    public <R> void changeInPlace(SkriptEvent event, Function<T, R> changeFunction, boolean getAll) {
+        if (!list) {
+            String key = name.toString(event);
+            Variables.runAtomically(event, local, () ->
+                    transform(key, Variables.getVariable(key, event, local), event, changeFunction));
+            return;
+        }
+        String prefix = listPrefix(event);
+        Variables.runAtomically(event, local, () -> Variables.getVariablesWithPrefix(prefix, event, local)
+                .forEach((key, value) -> transform(key, value, event, changeFunction)));
+    }
+
+    private <R> void transform(String key, @Nullable Object current, SkriptEvent event, Function<T, R> changeFunction) {
+        T value = convertValue(current);
+        if (value != null) {
+            changeKey(event, key, changeFunction.apply(value), ChangeMode.SET);
+        }
+    }
+
     private void changeSingle(SkriptEvent event, Object @Nullable [] delta, ChangeMode mode) {
-        String key = name.toString(event);
-        Object current = Variables.getVariable(key, event, local);
+        changeKey(event, name.toString(event), delta == null || delta.length == 0 ? null : delta[0], mode);
+    }
+
+    private void changeKey(SkriptEvent event, String key, @Nullable Object delta, ChangeMode mode) {
         switch (mode) {
-            case SET -> Variables.setVariable(key, convertDeltaValue(firstDelta(delta)), event, local);
-            case ADD -> Variables.setVariable(key, addValues(current, firstDelta(delta)), event, local);
-            case REMOVE -> Variables.setVariable(key, removeValues(current, firstDelta(delta)), event, local);
             case RESET, DELETE -> Variables.setVariable(key, null, event, local);
+            case SET -> {
+                T converted = convertValue(delta);
+                if (delta == null || converted != null) {
+                    Variables.setVariable(key, converted, event, local);
+                }
+            }
+            case ADD, REMOVE -> Variables.updateVariable(key, current -> changeValue(current, delta, mode), event, local);
         }
     }
 
     private void changeList(SkriptEvent event, Object @Nullable [] delta, ChangeMode mode, @Nullable String[] keys) {
         String prefix = listPrefix(event);
-        if (mode == ChangeMode.RESET || mode == ChangeMode.DELETE) {
-            if (keys == null || keys.length == 0) {
-                Variables.removePrefix(prefix, event, local);
-            } else {
-                for (String key : keys) {
-                    Variables.setVariable(prefix + key, null, event, local);
-                }
-            }
-            return;
-        }
-
-        if (keys != null && keys.length > 0) {
-            for (int i = 0; i < keys.length; i++) {
-                Object value = resolveIndexedDelta(delta, i);
-                applyListKeyChange(event, prefix + keys[i], value, mode);
-            }
-            return;
-        }
-
-        Object[] values = nonNullDelta(delta);
-        if (mode == ChangeMode.SET) {
+        boolean clear = mode == ChangeMode.RESET || mode == ChangeMode.DELETE;
+        if (clear && (keys == null || keys.length == 0)) {
             Variables.removePrefix(prefix, event, local);
-        }
-        if (values.length == 0) {
             return;
         }
-
-        if (mode == ChangeMode.REMOVE) {
-            Map<String, Object> existing = Variables.getVariablesWithPrefix(prefix, event, local);
-            for (Map.Entry<String, Object> entry : existing.entrySet()) {
-                for (Object value : values) {
-                    if (Objects.equals(entry.getValue(), value)) {
-                        Variables.setVariable(entry.getKey(), null, event, local);
-                        break;
-                    }
+        if (keys != null) {
+            boolean broadcast = delta != null && delta.length == 1 && keys.length > 0;
+            if (!clear && !broadcast && (delta == null || delta.length != keys.length)) {
+                throw new IllegalArgumentException("Expected one value per key or one broadcast value");
+            }
+            Variables.runAtomically(event, local, () -> {
+                for (int i = 0; i < keys.length; i++) {
+                    Object value = clear ? null : delta[broadcast ? 0 : i];
+                    changeKey(event, prefix + keys[i], value, mode);
                 }
-            }
+            });
             return;
         }
-
-        AtomicInteger nextIndex = new AtomicInteger(nextListIndex(prefix, event));
-        for (Object value : values) {
+        Object[] values = delta == null ? new Object[0] : Arrays.stream(delta)
+                .map(this::convertValue).filter(Objects::nonNull).toArray();
+        Variables.runAtomically(event, local, () -> {
+            if (mode == ChangeMode.REMOVE) {
+                List<Object> removed = Arrays.asList(values);
+                Variables.getVariablesWithPrefix(prefix, event, local).forEach((key, value) -> {
+                    if (removed.contains(value)) {
+                        Variables.setVariable(key, null, event, local);
+                    }
+                });
+                return;
+            }
             if (mode == ChangeMode.SET) {
-                int index = nextIndex.getAndIncrement();
-                Variables.setVariable(prefix + index, convertDeltaValue(value), event, local);
-            } else if (mode == ChangeMode.ADD) {
-                int index = nextIndex.getAndIncrement();
-                Variables.setVariable(prefix + index, convertDeltaValue(value), event, local);
+                Variables.removePrefix(prefix, event, local);
             }
-        }
+            Variables.appendList(prefix, values, event, local);
+        });
     }
 
-    private void applyListKeyChange(SkriptEvent event, String fullKey, @Nullable Object delta, ChangeMode mode) {
-        Object current = Variables.getVariable(fullKey, event, local);
-        switch (mode) {
-            case SET -> Variables.setVariable(fullKey, convertDeltaValue(delta), event, local);
-            case ADD -> Variables.setVariable(fullKey, addValues(current, delta), event, local);
-            case REMOVE -> Variables.setVariable(fullKey, removeValues(current, delta), event, local);
-            case RESET, DELETE -> Variables.setVariable(fullKey, null, event, local);
+    private @Nullable Object changeValue(@Nullable Object current, @Nullable Object delta, ChangeMode mode) {
+        if (current == null) {
+            return mode == ChangeMode.ADD ? convertValue(delta) : null;
         }
+        if (delta == null) {
+            return mode == ChangeMode.REMOVE ? null : current;
+        }
+        T value = convertValue(current);
+        if (value instanceof Number left && delta instanceof Number right) {
+            return arithmetic(left, right, mode == ChangeMode.ADD);
+        }
+        if (mode == ChangeMode.ADD && value instanceof String text) {
+            return text + delta;
+        }
+        return mode == ChangeMode.REMOVE && Objects.equals(value, delta) ? null : current;
     }
 
-    private int nextListIndex(String prefix, SkriptEvent event) {
-        Map<String, Object> existing = Variables.getVariablesWithPrefix(prefix, event, local);
-        int max = 0;
-        for (String key : existing.keySet()) {
-            String suffix = key.substring(prefix.length());
+    private Number arithmetic(Number left, Number right, boolean add) {
+        boolean floating = left instanceof Double || left instanceof Float || right instanceof Double || right instanceof Float;
+        // Keep Skript's Long/Double promotion for general Number variables. Narrow only
+        // when the declared types require it, without wrapping or truncating integers.
+        for (Class<?> type : types) {
             try {
-                max = Math.max(max, Integer.parseInt(suffix));
-            } catch (NumberFormatException ignored) {
-                // non-numeric keys are ignored for append indexing
+                if (type == Double.class || floating && type.isAssignableFrom(Double.class)) {
+                    return add ? left.doubleValue() + right.doubleValue() : left.doubleValue() - right.doubleValue();
+                }
+                if (type == Float.class) {
+                    return add ? left.floatValue() + right.floatValue() : left.floatValue() - right.floatValue();
+                }
+                if (!floating && type.isAssignableFrom(Long.class)) {
+                    return add ? Math.addExact(left.longValue(), right.longValue())
+                            : Math.subtractExact(left.longValue(), right.longValue());
+                }
+                BigDecimal a = new BigDecimal(left.toString());
+                BigDecimal b = new BigDecimal(right.toString());
+                BigDecimal result = add ? a.add(b) : a.subtract(b);
+                if (type == Integer.class) return result.intValueExact();
+                if (type == Long.class) return result.longValueExact();
+                if (type == Short.class) return result.shortValueExact();
+                if (type == Byte.class) return result.byteValueExact();
+                if (type == BigInteger.class) return result.toBigIntegerExact();
+                if (type == BigDecimal.class) return result;
+            } catch (ArithmeticException | NumberFormatException ignored) {
+                // A different declared numeric type may still fit.
             }
         }
-        return max + 1;
-    }
-
-    private Object addValues(@Nullable Object current, @Nullable Object delta) {
-        if (current == null) {
-            return convertDeltaValue(delta);
-        }
-        if (delta == null) {
-            return current;
-        }
-        if (current instanceof Number left && delta instanceof Number right) {
-            if (current instanceof Double || current instanceof Float || delta instanceof Double || delta instanceof Float) {
-                return left.doubleValue() + right.doubleValue();
-            }
-            return left.longValue() + right.longValue();
-        }
-        if (current instanceof String leftString) {
-            return leftString + delta;
-        }
-        return current;
-    }
-
-    private @Nullable Object removeValues(@Nullable Object current, @Nullable Object delta) {
-        if (current == null) {
-            return null;
-        }
-        if (delta == null) {
-            return null;
-        }
-        if (current instanceof Number left && delta instanceof Number right) {
-            if (current instanceof Double || current instanceof Float || delta instanceof Double || delta instanceof Float) {
-                return left.doubleValue() - right.doubleValue();
-            }
-            return left.longValue() - right.longValue();
-        }
-        if (Objects.equals(current, delta)) {
-            return null;
-        }
-        return current;
+        return left;
     }
 
     private String listPrefix(SkriptEvent event) {
@@ -483,64 +497,21 @@ public class Variable<T> implements Expression<T>, KeyReceiverExpression<T>, Key
         return resolved + SEPARATOR;
     }
 
-    private @Nullable Object resolveIndexedDelta(Object @Nullable [] delta, int index) {
-        if (delta == null || delta.length == 0) {
-            return null;
-        }
-        if (index < delta.length) {
-            return delta[index];
-        }
-        return delta[0];
-    }
-
-    private Object[] nonNullDelta(Object @Nullable [] delta) {
-        if (delta == null || delta.length == 0) {
-            return new Object[0];
-        }
-        List<Object> values = new ArrayList<>(delta.length);
-        for (Object value : delta) {
-            if (value != null) {
-                values.add(value);
-            }
-        }
-        return values.toArray();
-    }
-
-    private @Nullable Object firstDelta(Object @Nullable [] delta) {
-        if (delta == null || delta.length == 0) {
-            return null;
-        }
-        return delta[0];
-    }
-
-    private @Nullable Object convertDeltaValue(@Nullable Object value) {
-        if (value == null) {
-            return null;
-        }
-        if (superType == Object.class || superType.isInstance(value)) {
-            return value;
-        }
-        return Converters.convert(value, superType);
-    }
-
     private @Nullable T convertValue(@Nullable Object value) {
         if (value == null) {
             return null;
         }
-        if (superType.isInstance(value)) {
-            return superType.cast(value);
+        for (Class<? extends T> type : types) {
+            if (type.isInstance(value)) {
+                return type.cast(value);
+            }
         }
-        T converted = Converters.convert(value, types);
-        if (converted != null) {
-            return converted;
-        }
-        return Converters.convert(value, superType);
+        return Converters.convert(value, types);
     }
 
     @SuppressWarnings("unchecked")
     private T[] newArray(int size) {
-        Class<?> component = superType == Object.class ? Classes.getSuperClassInfo((Class<T>) Object.class).getC() : superType;
-        return (T[]) Array.newInstance(component, size);
+        return (T[]) Array.newInstance(superType, size);
     }
 
     private T[] emptyArray() {

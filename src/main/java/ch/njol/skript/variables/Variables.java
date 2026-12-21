@@ -1,43 +1,121 @@
 package ch.njol.skript.variables;
 
-import java.util.Collections;
+import java.lang.ref.Reference;
+import java.lang.ref.ReferenceQueue;
+import java.lang.ref.WeakReference;
+import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
-import java.util.WeakHashMap;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.UnaryOperator;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.jetbrains.annotations.Nullable;
 import org.skriptlang.skript.lang.event.SkriptEvent;
 
 /**
- * Minimal variable storage bridge for legacy {@code ch.njol.skript.lang.Variable}.
- * Global and local variables are stored separately; local scope is keyed by event handle.
+ * Global and local variable stores. Each scope's map is also its mutation lock.
  */
 public final class Variables {
 
-    private static final Map<String, Object> GLOBAL_VARIABLES = new ConcurrentHashMap<>();
-    private static final Map<Object, Map<String, Object>> LOCAL_VARIABLES =
-            Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<String, Object> GLOBAL_VARIABLES = new HashMap<>();
+    private static final Map<ScopeKey, Map<String, Object>> LOCAL_VARIABLES = new HashMap<>();
+    private static final ReferenceQueue<Object> DEAD_SCOPES = new ReferenceQueue<>();
+    private static final AtomicLong MODIFICATIONS = new AtomicLong();
+    private static final Pattern INTEGER = Pattern.compile("[+-]?[0-9]+");
+    private static final Pattern SEPARATOR = Pattern.compile("::");
+
+    private record Component(String text, @Nullable BigInteger number) {
+        Component(String text) {
+            this(text, INTEGER.matcher(text).matches() ? new BigInteger(text) : null);
+        }
+    }
+
+    // Keep distinct spellings such as "01" and "1" separate even when their numbers match.
+    private static final Comparator<Component> COMPONENT_ORDER = Comparator
+            .comparing(Component::number, Comparator.nullsLast(Comparator.naturalOrder()))
+            .thenComparing(Component::text);
 
     private Variables() {
+    }
+
+    private static final class ScopeKey extends WeakReference<Object> {
+        private final int hash;
+
+        ScopeKey(Object key, @Nullable ReferenceQueue<Object> queue) {
+            super(key, queue);
+            hash = System.identityHashCode(key);
+        }
+
+        @Override
+        public int hashCode() {
+            return hash;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            Object key = get();
+            return this == other || key != null && other instanceof ScopeKey that && key == that.get();
+        }
+    }
+
+    private static Map<String, Object> scope(@Nullable SkriptEvent event, boolean local) {
+        if (!local) {
+            return GLOBAL_VARIABLES;
+        }
+        Object key = event == null ? Variables.class : (event.handle() == null ? event : event.handle());
+        synchronized (LOCAL_VARIABLES) {
+            Reference<?> dead;
+            while ((dead = DEAD_SCOPES.poll()) != null) {
+                LOCAL_VARIABLES.remove(dead);
+            }
+            Map<String, Object> map = LOCAL_VARIABLES.get(new ScopeKey(key, null));
+            if (map == null) {
+                map = new HashMap<>();
+                LOCAL_VARIABLES.put(new ScopeKey(key, DEAD_SCOPES), map);
+            }
+            Reference.reachabilityFence(key);
+            return map;
+        }
+    }
+
+    public static long modificationCount() {
+        return MODIFICATIONS.get();
+    }
+
+    public static void runAtomically(@Nullable SkriptEvent event, boolean local, Runnable mutation) {
+        synchronized (scope(event, local)) {
+            mutation.run();
+        }
     }
 
     public static @Nullable Object getVariable(String name, @Nullable SkriptEvent event, boolean local) {
         if (name == null || name.isBlank()) {
             return null;
         }
-        return local ? localMap(event, false).get(name) : GLOBAL_VARIABLES.get(name);
+        Map<String, Object> map = scope(event, local);
+        synchronized (map) {
+            return map.get(name);
+        }
     }
 
     public static void setVariable(String name, @Nullable Object value, @Nullable SkriptEvent event, boolean local) {
+        updateVariable(name, ignored -> value, event, local);
+    }
+
+    public static void updateVariable(String name, UnaryOperator<Object> update, @Nullable SkriptEvent event, boolean local) {
         if (name == null || name.isBlank()) {
             return;
         }
-        Map<String, Object> map = local ? localMap(event, true) : GLOBAL_VARIABLES;
-        if (value == null) {
-            map.remove(name);
-        } else {
-            map.put(name, value);
+        Map<String, Object> map = scope(event, local);
+        synchronized (map) {
+            map.compute(name, (key, current) -> update.apply(current));
+            MODIFICATIONS.incrementAndGet();
         }
     }
 
@@ -45,44 +123,67 @@ public final class Variables {
         if (prefix == null || prefix.isBlank()) {
             return;
         }
-        Map<String, Object> map = local ? localMap(event, false) : GLOBAL_VARIABLES;
-        if (map.isEmpty()) {
+        Map<String, Object> map = scope(event, local);
+        synchronized (map) {
+            if (map.keySet().removeIf(key -> key.startsWith(prefix))) {
+                MODIFICATIONS.incrementAndGet();
+            }
+        }
+    }
+
+    public static void appendList(String prefix, Object[] values, @Nullable SkriptEvent event, boolean local) {
+        if (prefix == null || prefix.isBlank() || values.length == 0) {
             return;
         }
-        map.keySet().removeIf(key -> key.startsWith(prefix));
+        Map<String, Object> map = scope(event, local);
+        synchronized (map) {
+            long max = 0;
+            Matcher index = INTEGER.matcher("");
+            for (String key : map.keySet()) {
+                if (key.startsWith(prefix) && index.reset(key).region(prefix.length(), key.length()).matches()
+                        && key.charAt(prefix.length()) != '-') {
+                    max = Math.max(max, Long.parseLong(key, prefix.length(), key.length(), 10));
+                }
+            }
+            // Reserve the whole batch before writing any of it.
+            Math.addExact(max, values.length);
+            for (Object value : values) {
+                map.put(prefix + ++max, value);
+            }
+            MODIFICATIONS.incrementAndGet();
+        }
     }
 
     public static Map<String, Object> getVariablesWithPrefix(String prefix, @Nullable SkriptEvent event, boolean local) {
         if (prefix == null || prefix.isBlank()) {
             return Map.of();
         }
-        Map<String, Object> map = local ? localMap(event, false) : GLOBAL_VARIABLES;
-        Map<String, Object> matches = new TreeMap<>();
-        for (Map.Entry<String, Object> entry : map.entrySet()) {
-            if (entry.getKey().startsWith(prefix)) {
-                matches.put(entry.getKey(), entry.getValue());
+        Map<String, Object> map = scope(event, local);
+        record Match(String key, Object value, Component[] path) {}
+        List<Match> matches = new ArrayList<>();
+        synchronized (map) {
+            for (Map.Entry<String, Object> entry : map.entrySet()) {
+                String key = entry.getKey();
+                if (key.startsWith(prefix)) {
+                    Component[] path = Arrays.stream(SEPARATOR.split(key, -1))
+                            .map(Component::new).toArray(Component[]::new);
+                    matches.add(new Match(key, entry.getValue(), path));
+                }
             }
         }
-        return new LinkedHashMap<>(matches);
+        matches.sort((a, b) -> Arrays.compare(a.path(), b.path(), COMPONENT_ORDER));
+        Map<String, Object> sorted = LinkedHashMap.newLinkedHashMap(matches.size());
+        matches.forEach(match -> sorted.put(match.key(), match.value()));
+        return sorted;
     }
 
     public static void clearAll() {
-        GLOBAL_VARIABLES.clear();
-        LOCAL_VARIABLES.clear();
-    }
-
-    private static Map<String, Object> localMap(@Nullable SkriptEvent event, boolean create) {
-        Object key = eventScopeKey(event);
-        if (!create) {
-            return LOCAL_VARIABLES.getOrDefault(key, Map.of());
+        synchronized (GLOBAL_VARIABLES) {
+            GLOBAL_VARIABLES.clear();
         }
-        return LOCAL_VARIABLES.computeIfAbsent(key, ignored -> new ConcurrentHashMap<>());
-    }
-
-    private static Object eventScopeKey(@Nullable SkriptEvent event) {
-        if (event == null) {
-            return Variables.class;
+        synchronized (LOCAL_VARIABLES) {
+            LOCAL_VARIABLES.clear();
         }
-        return event.handle() != null ? event.handle() : event;
+        MODIFICATIONS.incrementAndGet();
     }
 }

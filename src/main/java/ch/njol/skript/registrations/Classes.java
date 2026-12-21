@@ -3,8 +3,6 @@ package ch.njol.skript.registrations;
 import ch.njol.skript.classes.ClassInfo;
 import ch.njol.skript.lang.ParseContext;
 import ch.njol.skript.util.StringMode;
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -16,6 +14,8 @@ import org.skriptlang.skript.lang.properties.Property;
 public final class Classes {
 
     private static final Map<Class<?>, ClassInfo<?>> INFOS = new ConcurrentHashMap<>();
+    // Descriptors created by lookup alone are never registrations for subtypes.
+    private static final Set<Class<?>> REGISTERED = ConcurrentHashMap.newKeySet();
 
     private Classes() {
     }
@@ -26,22 +26,27 @@ public final class Classes {
         if (exact != null) {
             return (ClassInfo<T>) exact;
         }
-        for (Map.Entry<Class<?>, ClassInfo<?>> entry : INFOS.entrySet()) {
-            if (entry.getKey().isAssignableFrom(type)) {
-                return (ClassInfo<T>) entry.getValue();
+        ClassInfo<?> best = null;
+        for (ClassInfo<?> info : INFOS.values()) {
+            if (REGISTERED.contains(info.getC()) && info.getC().isAssignableFrom(type)
+                    && (best == null || best.getC().isAssignableFrom(info.getC()))) {
+                best = info;
             }
         }
-        ClassInfo<T> info = new ClassInfo<>(type);
-        INFOS.put(type, info);
-        return info;
+        if (best != null) {
+            return (ClassInfo<T>) best;
+        }
+        return (ClassInfo<T>) INFOS.computeIfAbsent(type, ClassInfo::new);
     }
 
     public static void registerClassInfo(ClassInfo<?> info) {
         INFOS.put(info.getC(), info);
+        REGISTERED.add(info.getC());
     }
 
     public static void clearClassInfos() {
         INFOS.clear();
+        REGISTERED.clear();
     }
 
     public static Set<ClassInfo<?>> getClassInfosByProperty(Property<?> property) {
@@ -131,7 +136,7 @@ public final class Classes {
         }
 
         for (ClassInfo<?> info : INFOS.values()) {
-            if (!type.isAssignableFrom(info.getC())) {
+            if (info == exactInfo || !type.isAssignableFrom(info.getC())) {
                 continue;
             }
             ClassInfo.Parser<?> parser = info.getParser();

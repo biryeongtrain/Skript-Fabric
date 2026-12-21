@@ -2,12 +2,12 @@ package ch.njol.skript.lang.util;
 
 import ch.njol.skript.classes.Changer.ChangeMode;
 import ch.njol.skript.lang.Expression;
+import ch.njol.skript.lang.KeyProviderExpression;
 import ch.njol.skript.lang.SkriptParser.ParseResult;
 import ch.njol.util.Kleenean;
 import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collection;
 import java.util.Iterator;
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -70,6 +70,9 @@ public class ConvertedExpression<F, T> implements Expression<T> {
 
         if (infos.isEmpty()) {
             return null;
+        }
+        if (source instanceof KeyProviderExpression<F> keyed) {
+            return new ConvertedKeyProviderExpression<>(keyed, toTypes, infos, true);
         }
 
         Class<T> superTarget = toTypes[0];
@@ -136,9 +139,12 @@ public class ConvertedExpression<F, T> implements Expression<T> {
     }
 
     @Override
-    @SuppressWarnings("unchecked")
     public T[] getArray(SkriptEvent event) {
-        F[] sourceValues = source.getArray(event);
+        return convertValues(source.getArray(event));
+    }
+
+    @SuppressWarnings("unchecked")
+    private T[] convertValues(F[] sourceValues) {
         if (sourceValues == null || sourceValues.length == 0) {
             return (T[]) Array.newInstance(targetType, 0);
         }
@@ -160,7 +166,7 @@ public class ConvertedExpression<F, T> implements Expression<T> {
 
     @Override
     public T[] getAll(SkriptEvent event) {
-        return getArray(event);
+        return convertValues(source.getAll(event));
     }
 
     @Override

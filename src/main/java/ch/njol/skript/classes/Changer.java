@@ -19,18 +19,10 @@ public interface Changer {
 
         public static boolean acceptsChange(Expression<?> expression, ChangeMode mode, Class<?> type) {
             Class<?>[] accepted = expression.acceptChange(mode);
-            if (accepted == null) {
-                return false;
+            if (accepted != null && accepted.length == 0) {
+                return mode == ChangeMode.DELETE || mode == ChangeMode.RESET;
             }
-            if (accepted.length == 0) {
-                return true;
-            }
-            for (Class<?> acceptedType : accepted) {
-                if (acceptedType.isAssignableFrom(type) || type.isAssignableFrom(acceptedType)) {
-                    return true;
-                }
-            }
-            return false;
+            return acceptsChangeTypes(accepted, type);
         }
 
         public static boolean acceptsChangeTypes(Class<?>[] accepted, Class<?> type) {
@@ -41,7 +33,7 @@ public interface Changer {
                 return true;
             }
             for (Class<?> acceptedType : accepted) {
-                if (acceptedType.isAssignableFrom(type) || type.isAssignableFrom(acceptedType)) {
+                if (acceptedType.isAssignableFrom(type)) {
                     return true;
                 }
             }

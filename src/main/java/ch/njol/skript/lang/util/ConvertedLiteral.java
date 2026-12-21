@@ -61,8 +61,13 @@ public class ConvertedLiteral<F, T> extends ConvertedExpression<F, T> implements
     }
 
     @Override
+    public boolean isSingle() {
+        return !getAnd() || data.length <= 1;
+    }
+
+    @Override
     public @Nullable T getSingle(SkriptEvent event) {
-        if (getAnd() && data.length > 1) {
+        if (!isSingle()) {
             throw new SkriptAPIException("Call to getSingle on a non-single expression");
         }
         return data.length == 0 ? null : data[0];
@@ -78,12 +83,7 @@ public class ConvertedLiteral<F, T> extends ConvertedExpression<F, T> implements
 
     @Override
     public boolean check(SkriptEvent event, Predicate<? super T> checker) {
-        for (T value : data) {
-            if (checker.test(value)) {
-                return true;
-            }
-        }
-        return false;
+        return SimpleExpression.check(data, checker, false, getAnd());
     }
 
     @Override

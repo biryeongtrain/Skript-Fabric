@@ -35,6 +35,17 @@ public record KeyedValue<T>(@NotNull String key, @NotNull T value) implements Ma
     }
 
     @Override
+    public boolean equals(Object other) {
+        return other instanceof Map.Entry<?, ?> entry
+                && key.equals(entry.getKey()) && value.equals(entry.getValue());
+    }
+
+    @Override
+    public int hashCode() {
+        return key.hashCode() ^ value.hashCode();
+    }
+
+    @Override
     public T setValue(T value) {
         throw new UnsupportedOperationException("KeyedValue is immutable");
     }
@@ -55,15 +66,17 @@ public record KeyedValue<T>(@NotNull String key, @NotNull T value) implements Ma
         }
         @SuppressWarnings("unchecked")
         KeyedValue<U>[] mapped = new KeyedValue[source.length];
-        for (int i = 0; i < source.length; i++) {
-            KeyedValue<T> pair = source[i];
+        int size = 0;
+        for (KeyedValue<T> pair : source) {
             if (pair == null) {
                 continue;
             }
             U mappedValue = mapper.apply(pair.value());
-            mapped[i] = mappedValue == null ? null : pair.withValue(mappedValue);
+            if (mappedValue != null) {
+                mapped[size++] = pair.withValue(mappedValue);
+            }
         }
-        return mapped;
+        return size == mapped.length ? mapped : Arrays.copyOf(mapped, size);
     }
 
     public static <T> KeyedValue<T>[] zip(T[] values, @Nullable String[] keys) {
@@ -87,13 +100,7 @@ public record KeyedValue<T>(@NotNull String key, @NotNull T value) implements Ma
     }
 
     public static <T> UnzippedKeyValues<T> unzip(KeyedValue<T>[] keyedValues) {
-        List<String> keys = new ArrayList<>(keyedValues.length);
-        List<T> values = new ArrayList<>(keyedValues.length);
-        for (KeyedValue<T> keyedValue : keyedValues) {
-            keys.add(keyedValue.key());
-            values.add(keyedValue.value());
-        }
-        return new UnzippedKeyValues<>(keys, values);
+        return unzip(Arrays.asList(keyedValues).iterator());
     }
 
     public static <T> UnzippedKeyValues<T> unzip(Iterator<KeyedValue<T>> keyedValues) {
@@ -101,6 +108,9 @@ public record KeyedValue<T>(@NotNull String key, @NotNull T value) implements Ma
         List<T> values = new ArrayList<>();
         while (keyedValues.hasNext()) {
             KeyedValue<T> keyedValue = keyedValues.next();
+            if (keyedValue == null) {
+                continue;
+            }
             keys.add(keyedValue.key());
             values.add(keyedValue.value());
         }

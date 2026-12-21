@@ -9,17 +9,18 @@ import org.jetbrains.annotations.Nullable;
 public class LiteralList<T> extends ExpressionList<T> implements Literal<T> {
 
     public LiteralList(Literal<? extends T>[] literals, Class<T> returnType, boolean and) {
-        super(literals, returnType, and);
+        this(literals, returnType, and, null);
     }
 
     public LiteralList(Literal<? extends T>[] literals, Class<T> returnType, Class<?>[] possibleReturnTypes, boolean and) {
-        super(literals, returnType, possibleReturnTypes, and);
+        this(literals, returnType, possibleReturnTypes, and, null);
     }
 
     public LiteralList(Literal<? extends T>[] literals, Class<T> returnType, boolean and, LiteralList<?> source) {
-        super(literals, returnType, and, source);
+        this(literals, returnType, new Class<?>[]{returnType}, and, source);
     }
 
+    @SuppressWarnings("unchecked")
     public LiteralList(
             Literal<? extends T>[] literals,
             Class<T> returnType,
@@ -27,7 +28,7 @@ public class LiteralList<T> extends ExpressionList<T> implements Literal<T> {
             boolean and,
             LiteralList<?> source
     ) {
-        super(literals, returnType, possibleReturnTypes, and, source);
+        super(literals == null ? new Literal[0] : literals, returnType, possibleReturnTypes, and, source);
     }
 
     @Override

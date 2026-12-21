@@ -81,6 +81,10 @@ public class SimpleLiteral<T> implements Literal<T>, DefaultExpression<T> {
 
     @Override
     public T[] getArray(SkriptEvent event) {
+        if (!and && data.length > 1) {
+            int index = ThreadLocalRandom.current().nextInt(data.length);
+            return Arrays.copyOfRange(data, index, index + 1);
+        }
         return data();
     }
 
@@ -174,7 +178,7 @@ public class SimpleLiteral<T> implements Literal<T>, DefaultExpression<T> {
         if (data.length == 0) {
             return null;
         }
-        return Arrays.asList(data()).iterator();
+        return Arrays.asList(getArray(event)).iterator();
     }
 
     @Override

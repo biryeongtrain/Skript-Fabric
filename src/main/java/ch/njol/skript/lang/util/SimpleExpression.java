@@ -4,6 +4,7 @@ import ch.njol.skript.lang.Expression;
 import java.lang.reflect.Array;
 import java.util.Arrays;
 import java.util.Iterator;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 import org.jetbrains.annotations.Nullable;
@@ -14,30 +15,20 @@ public abstract class SimpleExpression<T> implements Expression<T> {
     protected abstract T @Nullable [] get(SkriptEvent event);
 
     @Override
-    @SuppressWarnings("unchecked")
     public T[] getArray(SkriptEvent event) {
-        T[] values = get(event);
-        if (values == null) {
-            return (T[]) Array.newInstance(getReturnType(), 0);
+        T[] values = getAll(event);
+        if (!getAnd() && values.length > 1) {
+            int index = ThreadLocalRandom.current().nextInt(values.length);
+            return Arrays.copyOfRange(values, index, index + 1);
         }
         return values;
     }
 
     @Override
+    @SuppressWarnings("unchecked")
     public T[] getAll(SkriptEvent event) {
-        if (getAnd()) {
-            return getArray(event);
-        }
-        T single = getSingle(event);
-        if (single == null) {
-            @SuppressWarnings("unchecked")
-            T[] empty = (T[]) Array.newInstance(getReturnType(), 0);
-            return empty;
-        }
-        @SuppressWarnings("unchecked")
-        T[] one = (T[]) Array.newInstance(getReturnType(), 1);
-        one[0] = single;
-        return one;
+        T[] values = get(event);
+        return values == null ? (T[]) Array.newInstance(getReturnType(), 0) : values;
     }
 
     @Override

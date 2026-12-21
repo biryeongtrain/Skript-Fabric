@@ -41,22 +41,23 @@ public interface AnyValued<Type> extends AnyProvider {
         changeValueSafely(null);
     }
 
-    @SuppressWarnings("unchecked")
     default void changeValueSafely(Object value) throws UnsupportedOperationException {
-        Class<Type> typeClass = valueType();
-        ClassInfo<? super Type> classInfo = Classes.getSuperClassInfo(typeClass);
         if (value == null) {
             changeValue(null);
-        } else if (typeClass == String.class) {
-            changeValue(typeClass.cast(Classes.toString(value, StringMode.MESSAGE)));
-        } else if (value instanceof String string
-                && classInfo.getParser() != null
-                && classInfo.getParser().canParse(ParseContext.CONFIG)) {
-            Type parsed = (Type) classInfo.getParser().parse(string, ParseContext.CONFIG);
-            changeValue(parsed);
+            return;
+        }
+        Class<Type> typeClass = valueType();
+        Object converted;
+        if (typeClass == String.class) {
+            converted = Classes.toString(value, StringMode.MESSAGE);
         } else {
-            Type converted = Converters.convert(value, typeClass);
-            changeValue(converted);
+            ClassInfo.Parser<?> parser = Classes.getSuperClassInfo(typeClass).getParser();
+            converted = value instanceof String string && parser != null && parser.canParse(ParseContext.CONFIG)
+                    ? parser.parse(string, ParseContext.CONFIG)
+                    : Converters.convert(value, typeClass);
+        }
+        if (typeClass.isInstance(converted)) {
+            changeValue(typeClass.cast(converted));
         }
     }
 }
