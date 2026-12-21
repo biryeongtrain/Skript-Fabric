@@ -1,9 +1,9 @@
 # Skript-Fabric Porting Status
 
-Last updated: 2026-03-06
+Last updated: 2026-12-21
 
 ## Goal
-- Port `Skript` (Paper plugin) to a Fabric `1.21.8` server-side mod (Java 21, Mojang mappings).
+- Port `Skript` (Paper plugin) to a Fabric `26.3` server-side mod (Java 25, unobfuscated Minecraft).
 - Keep behavior and package structure as close as possible to upstream Skript.
 - Prioritize upstream language module porting first:
   - `src/main/java/org/skriptlang/skript/lang`
@@ -201,7 +201,17 @@ Last updated: 2026-03-06
 - Legacy tests tied to removed `org.skriptlang.skript.core.*` were removed.
 - New language-focused test added:
   - `org.skriptlang.skript.lang.experiment.ExperimentDataTest`
+- Ported project and Fabric integration layer to Minecraft `26.3` (branch `26.3`):
+  - Upgraded Gradle wrapper to `9.9.4`, Fabric Loom to `net.fabricmc.fabric-loom` `1.20.2` (unobfuscated, removed `mappings`), Java toolchain/release to `25`, Fabric Loader to `0.20.1`, Fabric API to `0.170.0+26.3`, and Stimuli to `0.6.4+26.3`
+  - Updated `fabric.mod.json` (`minecraft: ~26.3`, `java: >=25`, `stimuli: >=0.6.4+26.3`) and `skript-fabric.mixins.json` (`compatibilityLevel: JAVA_25`)
+  - Ported MC 26.3 API changes:
+    - `EnchantmentClassInfo`: `ResourceLocation` -> `Identifier`
+    - `FabricEntitySnapshot`: `EntityType.create(..., new EntitySpawnRequest(EntitySpawnReason.LOAD, false))`
+    - `ExprSpawnEggEntity`: `SpawnEggItem.getType(ItemStack)` + `TypedEntityData<EntityType<?>>` for `DataComponents.ENTITY_DATA`
+    - `ServerGamePacketListenerImplChatMixin`: `player.getServer()` -> `player.level().getServer()`
+    - `EnchantmentMenuMixin`: replaced non-existent `@Shadow getEnchantItem()` with `@Shadow @Final private Container enchantSlots` (`enchantSlots.getItem(0)`)
 - Latest verification:
+  - `./gradlew build --no-daemon` passed on Minecraft `26.3` / Java 25 (2026-12-21, `Skript-Fabric-1.0.0.jar`, bytecode major version 69).
   - `./gradlew test` passed (2026-03-06, parser/registry unit).
   - `./gradlew build` passed (2026-03-06, parser/registry unit).
   - `./gradlew test` passed (2026-03-06, additional lang API scaffolding unit).
@@ -276,4 +286,4 @@ Last updated: 2026-03-06
   - `AGENTS.md`
   - `RULES.md`
 - Continue from language-module-first strategy; do not reintroduce Bukkit API dependencies.
-- Keep Mojang mappings (`loom.officialMojangMappings()`).
+- Target unobfuscated Minecraft `26.3` with `net.fabricmc.fabric-loom` and Java 25.

@@ -22,7 +22,8 @@
   "depends": {
     "fabricloader": ">=${loader_version}",
     "fabric-api": "*",
-    "minecraft": "${minecraft_version}",
-    "stimuli": ">=0.5.2+1.21.8"
+    "minecraft": "~${minecraft_version}",
+    "java": ">=25",
+    "stimuli": ">=${stimuli_version}"
   }
 }

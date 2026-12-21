@@ -2,6 +2,7 @@ package ch.njol.skript;
 
 import ch.njol.skript.lang.Condition;
 import ch.njol.skript.lang.Effect;
+import ch.njol.skript.lang.ExpressionType;
 import ch.njol.skript.lang.Section;
 import ch.njol.skript.lang.SkriptEvent;
 import ch.njol.skript.lang.Statement;
@@ -80,6 +81,15 @@ public class Skript implements SkriptAddon {
 
     public static <E extends Effect> void registerEffect(Class<E> effectClass, String... patterns) {
         instance().syntaxRegistry().register(SyntaxRegistry.EFFECT, effectClass, patterns);
+    }
+
+    @SuppressWarnings("unchecked")
+    public static <E extends ch.njol.skript.lang.Expression<T>, T> void registerExpression(
+            Class<E> expressionClass, Class<T> returnType, ExpressionType type, String... patterns) {
+        instance().syntaxRegistry().register(
+                SyntaxRegistry.EXPRESSION,
+                new SyntaxInfo.Expression<>(expressionClass, patterns, expressionClass.getName(), returnType, type.priority())
+        );
     }
 
     public static <E extends Section> void registerSection(Class<E> sectionClass, String... patterns) {

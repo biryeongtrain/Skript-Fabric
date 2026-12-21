@@ -86,4 +86,29 @@ public abstract class SimpleExpression<T> implements Expression<T> {
     public String toString(SkriptEvent event, boolean debug) {
         return getClass().getSimpleName();
     }
+
+    /**
+     * Static utility to check an array of objects against a predicate with negation and AND/OR logic.
+     */
+    public static <T> boolean check(T[] all, java.util.function.Predicate<? super T> checker, boolean negated, boolean and) {
+        boolean result;
+        if (and) {
+            result = true;
+            for (T t : all) {
+                if (!checker.test(t)) {
+                    result = false;
+                    break;
+                }
+            }
+        } else {
+            result = false;
+            for (T t : all) {
+                if (checker.test(t)) {
+                    result = true;
+                    break;
+                }
+            }
+        }
+        return negated ^ result;
+    }
 }
