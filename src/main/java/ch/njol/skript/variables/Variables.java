@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jetbrains.annotations.Contract;
 import org.jetbrains.annotations.Nullable;
 import org.skriptlang.skript.lang.event.SkriptEvent;
 
@@ -64,7 +65,8 @@ public final class Variables {
         }
     }
 
-    private static Map<String, Object> scope(@Nullable SkriptEvent event, boolean local) {
+    @Contract("_, _, true -> !null")
+    private static @Nullable Map<String, Object> scope(@Nullable SkriptEvent event, boolean local, boolean create) {
         if (!local) {
             return GLOBAL_VARIABLES;
         }
@@ -75,7 +77,7 @@ public final class Variables {
                 LOCAL_VARIABLES.remove(dead);
             }
             Map<String, Object> map = LOCAL_VARIABLES.get(new ScopeKey(key, null));
-            if (map == null) {
+            if (map == null && create) {
                 map = new HashMap<>();
                 LOCAL_VARIABLES.put(new ScopeKey(key, DEAD_SCOPES), map);
             }
@@ -89,7 +91,7 @@ public final class Variables {
     }
 
     public static void runAtomically(@Nullable SkriptEvent event, boolean local, Runnable mutation) {
-        synchronized (scope(event, local)) {
+        synchronized (scope(event, local, true)) {
             mutation.run();
         }
     }
@@ -98,7 +100,10 @@ public final class Variables {
         if (name == null || name.isBlank()) {
             return null;
         }
-        Map<String, Object> map = scope(event, local);
+        Map<String, Object> map = scope(event, local, false);
+        if (map == null) {
+            return null;
+        }
         synchronized (map) {
             return map.get(name);
         }
@@ -112,7 +117,7 @@ public final class Variables {
         if (name == null || name.isBlank()) {
             return;
         }
-        Map<String, Object> map = scope(event, local);
+        Map<String, Object> map = scope(event, local, true);
         synchronized (map) {
             map.compute(name, (key, current) -> update.apply(current));
             MODIFICATIONS.incrementAndGet();
@@ -123,7 +128,10 @@ public final class Variables {
         if (prefix == null || prefix.isBlank()) {
             return;
         }
-        Map<String, Object> map = scope(event, local);
+        Map<String, Object> map = scope(event, local, false);
+        if (map == null) {
+            return;
+        }
         synchronized (map) {
             if (map.keySet().removeIf(key -> key.startsWith(prefix))) {
                 MODIFICATIONS.incrementAndGet();
@@ -135,14 +143,19 @@ public final class Variables {
         if (prefix == null || prefix.isBlank() || values.length == 0) {
             return;
         }
-        Map<String, Object> map = scope(event, local);
+        Map<String, Object> map = scope(event, local, true);
         synchronized (map) {
             long max = 0;
             Matcher index = INTEGER.matcher("");
             for (String key : map.keySet()) {
                 if (key.startsWith(prefix) && index.reset(key).region(prefix.length(), key.length()).matches()
                         && key.charAt(prefix.length()) != '-') {
-                    max = Math.max(max, Long.parseLong(key, prefix.length(), key.length(), 10));
+                    try {
+                        max = Math.max(max, Long.parseLong(key, prefix.length(), key.length(), 10));
+                    } catch (NumberFormatException overflow) {
+                        // INTEGER already validated the syntax, so only range overflow is possible.
+                        throw new ArithmeticException("List index exceeds Long.MAX_VALUE");
+                    }
                 }
             }
             // Reserve the whole batch before writing any of it.
@@ -158,7 +171,10 @@ public final class Variables {
         if (prefix == null || prefix.isBlank()) {
             return Map.of();
         }
-        Map<String, Object> map = scope(event, local);
+        Map<String, Object> map = scope(event, local, false);
+        if (map == null) {
+            return Map.of();
+        }
         record Match(String key, Object value, Component[] path) {}
         List<Match> matches = new ArrayList<>();
         synchronized (map) {

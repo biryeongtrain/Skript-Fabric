@@ -24,6 +24,7 @@ import ch.njol.skript.registrations.Classes;
 import ch.njol.skript.util.LiteralUtils;
 import ch.njol.skript.util.StringMode;
 import ch.njol.skript.variables.Variables;
+import java.lang.ref.Reference;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -81,6 +82,31 @@ class ExpressionVariableAuditFixTest {
     }
 
     @Test
+    void missingLocalReadsAndPrefixRemovalDrainDeadScopesWithoutCreatingOne() throws ReflectiveOperationException {
+        Variables.clearAll();
+        // The public read results are identical for an absent scope and an allocated empty one.
+        var field = Variables.class.getDeclaredField("LOCAL_VARIABLES");
+        field.setAccessible(true);
+        Map<?, ?> scopes = (Map<?, ?>) field.get(null);
+        Variables.setVariable("old", 1, EVENT, true);
+        assertEquals(1, scopes.size());
+        // Simulate collection deterministically instead of depending on GC timing.
+        assertTrue(((Reference<?>) scopes.keySet().iterator().next()).enqueue());
+
+        var missing = event(new Object());
+        assertNull(Variables.getVariable("items::1", missing, true));
+        assertTrue(scopes.isEmpty());
+        assertTrue(Variables.getVariablesWithPrefix("items::", missing, true).isEmpty());
+        assertTrue(scopes.isEmpty());
+        Variables.removePrefix("items::", missing, true);
+        assertTrue(scopes.isEmpty());
+
+        Variables.appendList("items::", new Object[]{42}, missing, true);
+        assertEquals(1, scopes.size());
+        assertEquals(42, Variables.getVariable("items::1", missing, true));
+    }
+
+    @Test
     void listOrderComparesEachPathComponentNumericallyWithoutMergingKeys() {
         var scores = variable("scores::*", String.class);
         String[] keys = {"10", "2::10", "11", "bob", "1", "2::3", "2", "alice", "01", "10::1"};
@@ -102,6 +128,24 @@ class ExpressionVariableAuditFixTest {
         list.change(EVENT, new Object[]{4}, ChangeMode.ADD);
         assertEquals(4, Variables.getVariable("long::" + Long.MAX_VALUE, EVENT, false));
         assertThrows(ArithmeticException.class, () -> list.change(EVENT, new Object[]{5}, ChangeMode.ADD));
+    }
+
+    @Test
+    void appendRejectsOversizedPositiveIndicesWithoutPartialWrites() {
+        var list = variable("large::*", Integer.class);
+        for (String index : List.of("9223372036854775808", "99999999999999999999999999", "+99999999999999999999")) {
+            String key = "large::" + index;
+            Variables.setVariable(key, 1, EVENT, false);
+            long revision = Variables.modificationCount();
+            assertThrows(ArithmeticException.class, () -> list.change(EVENT, new Object[]{2, 3}, ChangeMode.ADD));
+            assertEquals(revision, Variables.modificationCount());
+            assertEquals(Map.of(key, 1), Variables.getVariablesWithPrefix("large::", EVENT, false));
+            Variables.removePrefix("large::", EVENT, false);
+        }
+
+        Variables.setVariable("large::+00000000000000000000000002", 1, EVENT, false);
+        list.change(EVENT, new Object[]{2}, ChangeMode.ADD);
+        assertEquals(2, Variables.getVariable("large::3", EVENT, false));
     }
 
     @Test
