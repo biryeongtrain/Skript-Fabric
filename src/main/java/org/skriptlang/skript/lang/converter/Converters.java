@@ -5,6 +5,8 @@ import ch.njol.skript.SkriptAPIException;
 import ch.njol.util.Pair;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.Unmodifiable;
+import org.skriptlang.skript.lang.arithmetic.Arithmetics;
+import org.skriptlang.skript.lang.comparator.Comparators;
 
 import java.lang.reflect.Array;
 import java.util.*;
@@ -70,7 +72,9 @@ public final class Converters {
 				);
 			}
 			CONVERTERS.add(info);
+			QUICK_ACCESS_CONVERTERS.clear();
 		}
+		clearDependentCaches();
 	}
 
 	/**
@@ -84,6 +88,7 @@ public final class Converters {
 	public static <F, M, T> void createChainedConverters() {
 		Skript.checkAcceptRegistrations();
 		synchronized (CONVERTERS) {
+			int originalSize = CONVERTERS.size();
 			for (int i = 0; i < CONVERTERS.size(); i++) {
 
 				ConverterInfo<?, ?> unknownInfo1 = CONVERTERS.get(i);
@@ -134,7 +139,17 @@ public final class Converters {
 				}
 
 			}
+			if (CONVERTERS.size() == originalSize)
+				return;
+			QUICK_ACCESS_CONVERTERS.clear();
 		}
+		clearDependentCaches();
+	}
+
+	private static void clearDependentCaches() {
+		// Comparator lookup can acquire the converter lock, so release it before invalidating.
+		Comparators.clearCache();
+		Arithmetics.clearConvertedOperationCache();
 	}
 
 	/**
@@ -224,7 +239,7 @@ public final class Converters {
 		Pair<Class<?>, Class<?>> pair = new Pair<>(fromType, toType);
 		ConverterInfo<F, T> converter;
 
-		synchronized (QUICK_ACCESS_CONVERTERS) {
+		synchronized (CONVERTERS) {
 			if (QUICK_ACCESS_CONVERTERS.containsKey(pair)) {
 				converter = (ConverterInfo<F, T>) QUICK_ACCESS_CONVERTERS.get(pair);
 			} else { // Compute QUICK_ACCESS for provided types
@@ -275,7 +290,8 @@ public final class Converters {
 		// Instead, we should just try and convert during runtime when we have a better idea of the fromType
 		if (fromType == Object.class) {
 			return new ConverterInfo<>(
-				fromType, toType, fromObject -> Converters.convert(fromObject, toType), Converter.NO_LEFT_CHAINING
+				fromType, toType, fromObject -> fromObject == null || fromObject.getClass() == Object.class
+					? null : Converters.convert(fromObject, toType), Converter.NO_LEFT_CHAINING
 			);
 		}
 
@@ -402,7 +418,9 @@ public final class Converters {
 		for (Class<? extends To> toType : toTypes) {
 			Converter<From, ? extends To> converter = getConverter(fromType, toType);
 			if (converter != null) {
-				return converter.convert(from);
+				To result = converter.convert(from);
+				if (result != null)
+					return result;
 			}
 		}
 

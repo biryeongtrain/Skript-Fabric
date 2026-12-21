@@ -61,11 +61,11 @@ public class PropCondContains extends Condition implements PropertyBaseSyntax<Co
 		if (allowContainmentCheck) {
 			var tempHaystack = PropertyBaseSyntax.asProperty(Property.CONTAINS, expressions[0]);
 			if (tempHaystack == null) {
-				return initDirect(getBadTypesErrorMessage(expressions[0]));
+				return fallback(getBadTypesErrorMessage(expressions[0]));
 			}
 			properties = PropertyBaseSyntax.getPossiblePropertyInfos(Property.CONTAINS, tempHaystack);
 			if (properties.isEmpty()) {
-				return initDirect(getBadTypesErrorMessage(tempHaystack));
+				return fallback(getBadTypesErrorMessage(tempHaystack));
 			}
 
 			Class<?>[][] elementTypes = getElementTypes(properties);
@@ -83,13 +83,21 @@ public class PropCondContains extends Condition implements PropertyBaseSyntax<Co
 			//noinspection unchecked,rawtypes
 			var convertedNeedles = needles.getConvertedExpression((Class[]) elementTypeSet);
 			if (convertedNeedles == null) {
-				return initDirect("'" + tempHaystack + "' cannot contain " + Classes.toString(Arrays.stream(needles.possibleReturnTypes()).map(Classes::getSuperClassInfo).toArray(), false));
+				return fallback("'" + tempHaystack + "' cannot contain " + Classes.toString(Arrays.stream(needles.possibleReturnTypes()).map(Classes::getSuperClassInfo).toArray(), false));
 			}
 			needles = convertedNeedles;
 			return LiteralUtils.canInitSafely(haystack) && LiteralUtils.canInitSafely(needles);
 		} else {
 			return initDirect(null);
 		}
+	}
+
+	private boolean fallback(@Nullable String error) {
+		if (allowDirectCheck)
+			return initDirect(error);
+		if (error != null)
+			Skript.error(error);
+		return false;
 	}
 
 	private boolean initDirect(@Nullable String error) {
@@ -137,14 +145,16 @@ public class PropCondContains extends Condition implements PropertyBaseSyntax<Co
 	private boolean checkDirect(Object[] haystacks, Object[] needles, boolean needlesAnd) {
 		return SimpleExpression.check(needles, o1 -> {
 			for (Object o2 : haystacks) {
-				if (Comparators.compare(o1, o2) == Relation.EQUAL)
+				if (Comparators.compare(o2, o1) == Relation.EQUAL)
 					return true;
 			}
 			return false;
 		}, isNegated(), needlesAnd);
 	}
 
-	private @Nullable Object convert(Object input, Class<?>... targets) {
+	private @Nullable Object convert(@Nullable Object input, Class<?>... targets) {
+		if (input == null)
+			return null;
 		Class<?> type = input.getClass();
 		if (properties.getHandler(type) != null)
 			return input;
@@ -179,7 +189,7 @@ public class PropCondContains extends Condition implements PropertyBaseSyntax<Co
 				return false;
 			}
 			return SimpleExpression.check(needles, (needle) ->
-							handler.canContain(needle.getClass())
+							needle != null && handler.canContain(needle.getClass())
 									&& handler.contains(haystack, needle),
 					false, needlesAnd);
 		}, isNegated(), haystackAnd);

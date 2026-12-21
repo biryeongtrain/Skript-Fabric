@@ -21,7 +21,8 @@ public interface Experimented {
 	 * @return Whether this has a feature with the given name.
 	 */
 	default boolean hasExperiment(String featureName) {
-		return Skript.experiments().find(featureName).isKnown();
+		Experiment experiment = Skript.experiments().find(featureName);
+		return experiment.isKnown() && hasExperiment(experiment);
 	}
 
 }

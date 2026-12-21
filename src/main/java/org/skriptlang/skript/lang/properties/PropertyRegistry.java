@@ -58,7 +58,7 @@ public class PropertyRegistry implements Registry<Property<?>> {
 	}
 
 	public Property<?> get(String name) {
-		return properties.get(name);
+		return properties.get(name.toLowerCase(Locale.ENGLISH));
 	}
 
 	public boolean isRegistered(@NotNull Property<?> property) {

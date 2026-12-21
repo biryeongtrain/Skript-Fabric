@@ -2,7 +2,6 @@ package org.skriptlang.skript.registration;
 
 import ch.njol.skript.lang.SyntaxElement;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -16,15 +15,33 @@ public class SyntaxRegistryService {
 
     @SuppressWarnings("unchecked")
     public <I extends SyntaxInfo<?>> Iterable<I> syntaxes(String key) {
-        List<SyntaxInfo<?>> syntaxes = syntaxesByKey.get(key);
-        if (syntaxes == null || syntaxes.isEmpty()) {
-            return Collections.emptyList();
-        }
-        return (Iterable<I>) Collections.unmodifiableList(syntaxes);
+        return (Iterable<I>) syntaxesByKey.getOrDefault(key, List.of());
     }
 
     public <E extends SyntaxElement> void register(String key, SyntaxInfo<? extends E> info) {
-        syntaxesByKey.computeIfAbsent(key, unused -> new ArrayList<>()).add(info);
+        boolean valid = switch (key) {
+            case SyntaxRegistry.STRUCTURE -> info instanceof SyntaxInfo.Structure<?>;
+            case SyntaxRegistry.EVENT -> info instanceof SyntaxInfo.Structure<?>
+                    && ch.njol.skript.lang.SkriptEvent.class.isAssignableFrom(info.type());
+            case SyntaxRegistry.EXPRESSION -> info instanceof SyntaxInfo.Expression<?, ?>;
+            default -> true;
+        };
+        if (!valid) {
+            throw new IllegalArgumentException("Incompatible syntax info for " + key);
+        }
+        syntaxesByKey.compute(key, (ignored, current) -> {
+            if (current == null) {
+                return List.of(info);
+            }
+            // Insert after equal priorities to preserve registration order.
+            int index = current.size();
+            while (index > 0 && current.get(index - 1).priority().compareTo(info.priority()) > 0) {
+                index--;
+            }
+            List<SyntaxInfo<?>> updated = new ArrayList<>(current);
+            updated.add(index, info);
+            return List.copyOf(updated);
+        });
     }
 
     public <E extends SyntaxElement> void register(String key, Class<? extends E> syntaxClass, String... patterns) {

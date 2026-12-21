@@ -84,6 +84,14 @@ public final class Comparators {
 				);
 			}
 			COMPARATORS.add(new ComparatorInfo<>(firstType, secondType, comparator));
+			QUICK_ACCESS_COMPARATORS.clear();
+		}
+	}
+
+	/** Discard resolved comparisons when the available conversions change. */
+	public static void clearCache() {
+		synchronized (COMPARATORS) {
+			QUICK_ACCESS_COMPARATORS.clear();
 		}
 	}
 
@@ -185,7 +193,7 @@ public final class Comparators {
 		Pair<Class<?>, Class<?>> pair = new Pair<>(firstType, secondType);
 		ComparatorInfo<T1, T2> comparator;
 
-		synchronized (QUICK_ACCESS_COMPARATORS) {
+		synchronized (COMPARATORS) {
 			if (QUICK_ACCESS_COMPARATORS.containsKey(pair)) {
 				comparator = (ComparatorInfo<T1, T2>) QUICK_ACCESS_COMPARATORS.get(pair);
 			} else { // Compute QUICK_ACCESS for provided types
@@ -242,10 +250,14 @@ public final class Comparators {
 			}
 		}
 
+		// A conversion to the same class would ask for this comparator again.
+		if (firstType == secondType)
+			return firstType == Object.class ? null : (ComparatorInfo<T1, T2>) EQUALS_COMPARATOR_INFO;
+
 		// Attempt the simplest conversion (first -> second, second -> first)
 		if (Utils.getSuperType(firstType, secondType) == Object.class) { // ensure unrelated classes
 			ConverterInfo<T1, T2> fs = Converters.getConverterInfo(firstType, secondType);
-			if (fs != null) {
+			if (fs != null && secondType != Object.class) {
 				//noinspection ConstantConditions - getComparator call will never return null
 				return new ComparatorInfo<>(
 					firstType,
@@ -254,7 +266,7 @@ public final class Comparators {
 				);
 			}
 			ConverterInfo<T2, T1> sf = Converters.getConverterInfo(secondType, firstType);
-			if (sf != null) {
+			if (sf != null && firstType != Object.class) {
 				//noinspection ConstantConditions - getComparator call will never return null
 				return new ComparatorInfo<>(
 					firstType,

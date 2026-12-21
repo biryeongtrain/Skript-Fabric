@@ -95,6 +95,7 @@ public class EntryValidator {
 	public @Nullable EntryContainer validate(SectionNode sectionNode) {
 		List<EntryData<?>> entries = new ArrayList<>(entryData);
 		Map<String, Collection<Node>> handledNodes = new HashMap<>();
+		Map<Node, EntryContainer> nested = new IdentityHashMap<>();
 		List<Node> unhandledNodes = new ArrayList<>();
 
 		boolean ok = true;
@@ -106,16 +107,23 @@ public class EntryValidator {
 			Iterator<EntryData<?>> iterator = entries.iterator();
 			while (iterator.hasNext()) {
 				EntryData<?> data = iterator.next();
-				if (data.canCreateWith(node)) { // Determine if it's a match
-					Collection<Node> nodes = handledNodes.computeIfAbsent(
-						data.getKey(), k -> new LinkedList<>()
-					);
-					nodes.add(node);
-					// we do not expect this entry data anymore
-					if (!data.supportsMultiple())
-						iterator.remove();
-					continue nodeLoop;
+				if (data instanceof ContainerEntryData container) {
+					SectionNode section = container.matchingSection(node);
+					if (section == null)
+						continue;
+					EntryContainer child = container.getEntryValidator().validate(section);
+					if (child == null) {
+						ok = false;
+						continue nodeLoop;
+					}
+					nested.put(node, child);
+				} else if (!data.canCreateWith(node)) {
+					continue;
 				}
+				handledNodes.computeIfAbsent(data.getKey(), k -> new LinkedList<>()).add(node);
+				if (!data.supportsMultiple())
+					iterator.remove();
+				continue nodeLoop;
 			}
 
 			// We found no matching entry data
@@ -143,7 +151,7 @@ public class EntryValidator {
 		if (!ok) // We printed an error at some point
 			return null;
 
-		return new EntryContainer(sectionNode, this, handledNodes, unhandledNodes);
+		return new EntryContainer(sectionNode, this, handledNodes, unhandledNodes, nested);
 	}
 
 	/**
@@ -259,6 +267,7 @@ public class EntryValidator {
 		public EntryValidatorBuilder addEntry(
 			String key, @Nullable String defaultValue, boolean optional, boolean multiple
 		) {
+			final String separator = entrySeparator;
 			entryData.add(new KeyValueEntryData<>(key, defaultValue, optional, multiple) {
 				@Override
 				protected String getValue(String value) {
@@ -267,7 +276,7 @@ public class EntryValidator {
 
 				@Override
 				public String getSeparator() {
-					return entrySeparator;
+					return separator;
 				}
 			});
 			return this;

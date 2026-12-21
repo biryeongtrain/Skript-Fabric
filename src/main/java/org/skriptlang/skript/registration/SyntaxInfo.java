@@ -23,7 +23,7 @@ public class SyntaxInfo<E extends SyntaxElement> {
 
     public SyntaxInfo(Class<E> type, String[] patterns, String originClassPath, Priority priority) {
         this.type = type;
-        this.patterns = patterns;
+        this.patterns = patterns.clone();
         this.originClassPath = originClassPath;
         this.priority = priority;
     }
@@ -33,7 +33,7 @@ public class SyntaxInfo<E extends SyntaxElement> {
     }
 
     public String[] patterns() {
-        return patterns;
+        return patterns.clone();
     }
 
     public String originClassPath() {

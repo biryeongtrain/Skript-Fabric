@@ -120,9 +120,8 @@ public final class Script implements Validated, AnyNamed {
 	 */
 	@ApiStatus.Experimental
 	@Nullable
-	@SuppressWarnings("unchecked")
 	public <Type extends ScriptData> Type getData(Class<Type> dataType) {
-		return (Type) scriptData.get(dataType);
+		return dataType.cast(scriptData.get(dataType));
 	}
 
 	/**
@@ -134,9 +133,8 @@ public final class Script implements Validated, AnyNamed {
 	 * @return Existing ScriptData found matching the provided class, or new data provided by the mapping function.
 	 */
 	@ApiStatus.Experimental
-	@SuppressWarnings("unchecked")
-	public <Value extends ScriptData> Value getData(Class<? extends Value> dataType, Supplier<Value> mapper) {
-		return (Value) scriptData.computeIfAbsent(dataType, clazz -> mapper.get());
+	public <Value extends ScriptData> Value getData(Class<Value> dataType, Supplier<? extends Value> mapper) {
+		return dataType.cast(scriptData.computeIfAbsent(dataType, type -> type.cast(mapper.get())));
 	}
 
 	/**

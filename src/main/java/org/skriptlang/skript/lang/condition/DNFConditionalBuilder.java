@@ -72,7 +72,13 @@ public class DNFConditionalBuilder<T> {
 			root.addConditionals(newConditionals);
 			return this;
 		}
-		// Otherwise, we need to transform:
+		if (root.getOperator() != Operator.OR) {
+			newConditionals.addFirst(root);
+			root = new CompoundConditional<>(Operator.AND, newConditionals);
+			return this;
+		}
+
+		// Distribute over OR:
 		// (a || b) && c -> (a && c) || (b && c)
 		List<Conditional<T>> transformedConditionals = new ArrayList<>();
 		newConditionals.add(0, null); // just for padding

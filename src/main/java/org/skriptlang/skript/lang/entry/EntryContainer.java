@@ -18,15 +18,25 @@ public class EntryContainer {
 	private final @Nullable EntryValidator entryValidator;
 	private final @Nullable Map<String, Collection<Node>> handledNodes;
 	private final List<Node> unhandledNodes;
+	private final Map<Node, EntryContainer> nested;
 
 	protected EntryContainer(
 		SectionNode source, @Nullable EntryValidator entryValidator,
 		@Nullable Map<String, Collection<Node>> handledNodes, List<Node> unhandledNodes
 	) {
+		this(source, entryValidator, handledNodes, unhandledNodes, Map.of());
+	}
+
+	EntryContainer(
+		SectionNode source, @Nullable EntryValidator entryValidator,
+		@Nullable Map<String, Collection<Node>> handledNodes, List<Node> unhandledNodes,
+		Map<Node, EntryContainer> nested
+	) {
 		this.source = source;
 		this.entryValidator = entryValidator;
 		this.handledNodes = handledNodes;
 		this.unhandledNodes = unhandledNodes;
+		this.nested = nested;
 	}
 
 	/**
@@ -105,15 +115,18 @@ public class EntryContainer {
 		List<Object> values = new LinkedList<>();
 		ParserInstance parser = ParserInstance.get();
 		Node oldNode = parser.getNode();
-		for (Node node : nodes) {
-			parser.setNode(node);
-			Object value = entryData.getValue(node);
-			if (value == null && useDefaultValue)
-				value = entryData.getDefaultValue();
-			if (value != null)
-				values.add(value);
+		try {
+			for (Node node : nodes) {
+				parser.setNode(node);
+				Object value = nested.containsKey(node) ? nested.get(node) : entryData.getValue(node);
+				if (value == null && useDefaultValue)
+					value = entryData.getDefaultValue();
+				if (value != null)
+					values.add(value);
+			}
+		} finally {
+			parser.setNode(oldNode);
 		}
-		parser.setNode(oldNode);
 
 		return Collections.unmodifiableList(values);
 	}

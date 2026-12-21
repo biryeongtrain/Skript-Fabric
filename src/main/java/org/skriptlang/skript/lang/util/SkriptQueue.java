@@ -81,9 +81,8 @@ public class SkriptQueue extends LinkedList<@NotNull Object>
 	 * @return The removed entries
 	 */
 	public Object[] removeRangeSafely(int fromIndex, int toIndex) {
-		int from, to;
-		from = Math.min(this.size(), Math.min(fromIndex, toIndex));
-		to = Math.max(0, Math.max(fromIndex, toIndex));
+		int from = Math.clamp(Math.min(fromIndex, toIndex), 0, size());
+		int to = Math.clamp(Math.max(fromIndex, toIndex), 0, size());
 		ListIterator<Object> it = this.listIterator(from);
 		Object[] elements = new Object[to - from];
 		for (int i = 0, n = to - from; i < n; i++) {
@@ -108,7 +107,7 @@ public class SkriptQueue extends LinkedList<@NotNull Object>
 
 			@Override
 			public Object next() {
-				return SkriptQueue.this.pollFirst();
+				return SkriptQueue.this.removeFirst();
 			}
 
 			@Override

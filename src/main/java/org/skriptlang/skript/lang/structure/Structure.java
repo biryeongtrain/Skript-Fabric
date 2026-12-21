@@ -114,6 +114,12 @@ public abstract class Structure implements SyntaxElement, Debuggable {
 
 	@Override
 	public final boolean init(Expression<?>[] expressions, int matchedPattern, Kleenean isDelayed, ParseResult parseResult) {
+		for (Expression<?> expression : expressions) {
+			if (expression != null && !(expression instanceof Literal<?>)) {
+				Skript.error("Structure arguments must be literals.");
+				return false;
+			}
+		}
 		Literal<?>[] literals = Arrays.copyOf(expressions, expressions.length, Literal[].class);
 
 		StructureData structureData = getParser().getData(StructureData.class);

@@ -117,7 +117,15 @@ public final class Arithmetics {
 			throw new SkriptAPIException("There's already a " + operator.getName() +
 				" operation registered for types '" + leftClass.getName() + "' and '" +
 				rightClass.getName() + "'");
-		getRawOperations(operator).add(new OperationInfo<>(leftClass, rightClass, returnType, operation));
+		var info = new OperationInfo<>(leftClass, rightClass, returnType, operation);
+		OPERATIONS.computeIfAbsent(operator, o -> Collections.synchronizedList(new ArrayList<>())).add(info);
+		CACHED_OPERATIONS.remove(operator);
+		CACHED_CONVERTED_OPERATIONS.remove(operator);
+	}
+
+	/** Discard operations that depend on converter availability. */
+	public static void clearConvertedOperationCache() {
+		CACHED_CONVERTED_OPERATIONS.clear();
 	}
 
 	/**
@@ -144,14 +152,14 @@ public final class Arithmetics {
 	 * @param leftClass the type of the left operand
 	 * @param rightClass the type of the right operand
 	 * @return {@code true} if suitable operation is found, else {@code false}
-	 * @see #getOperationInfo(Operator, Class, Class)
+	 * @see #lookupOperationInfo(Operator, Class, Class)
 	 */
 	public static boolean operationExists(Operator operator, Class<?> leftClass, Class<?> rightClass) {
-		return getOperationInfo(operator, leftClass, rightClass) != null;
+		return lookupOperationInfo(operator, leftClass, rightClass) != null;
 	}
 
 	private static List<OperationInfo<?, ?, ?>> getRawOperations(Operator operator) {
-		return OPERATIONS.computeIfAbsent(operator, o -> Collections.synchronizedList(new ArrayList<>()));
+		return OPERATIONS.getOrDefault(operator, List.of());
 	}
 
 	/**
@@ -446,6 +454,7 @@ public final class Arithmetics {
 		if (exactDifferenceExists(type))
 			throw new SkriptAPIException("There's already a difference registered for type '" + type + "'");
 		DIFFERENCES.put(type, new DifferenceInfo<>(type, returnType, operation));
+		CACHED_DIFFERENCES.clear();
 	}
 
 	/**
@@ -560,10 +569,8 @@ public final class Arithmetics {
 	 * @param <T> operands type
 	 * @param <R> return type
 	 */
-	@SuppressWarnings("unchecked")
 	public static <T, R> @Nullable R difference(T left, T right, Class<R> returnType) {
-		Operation<T, T, R> operation = (Operation<T, T, R>) getDifference(left.getClass(), returnType);
-		return operation == null ? null : operation.calculate(left, right);
+		return left == null ? null : calculateDifference(getDifferenceInfo(left.getClass(), returnType), left, right);
 	}
 
 	/**
@@ -579,8 +586,13 @@ public final class Arithmetics {
 	 */
 	@SuppressWarnings("unchecked")
 	public static <T, R> @Nullable R differenceUnsafe(T left, T right) {
-		Operation<T, T, R> operation = (Operation<T, T, R>) getDifference(left.getClass());
-		return operation == null ? null : operation.calculate(left, right);
+		return left == null ? null : (R) calculateDifference(getDifferenceInfo(left.getClass()), left, right);
+	}
+
+	private static <T, R> @Nullable R calculateDifference(@Nullable DifferenceInfo<T, R> info, Object left, Object right) {
+		if (info == null || !info.type().isInstance(left) || !info.type().isInstance(right))
+			return null;
+		return info.operation().calculate(info.type().cast(left), info.type().cast(right));
 	}
 
 	/**
@@ -596,6 +608,7 @@ public final class Arithmetics {
 			throw new SkriptAPIException("There's already a default value registered for type '" +
 				type.getName() + "'");
 		DEFAULT_VALUES.put(type, supplier);
+		CACHED_DEFAULT_VALUES.clear();
 	}
 
 	/**
@@ -606,33 +619,27 @@ public final class Arithmetics {
 	 * @param <R> default value
 	 * @param <T> type
 	 */
-	@SuppressWarnings("unchecked")
 	public static <R, T extends R> @Nullable R getDefaultValue(Class<T> type) {
 		if (Skript.isAcceptRegistrations())
 			throw new SkriptAPIException("Default values cannot be retrieved until Skript has " +
 				"finished registrations.");
 
-		Supplier<R> supplier = null;
-
-		if (CACHED_DEFAULT_VALUES.containsKey(type)) {
-			supplier = (Supplier<R>) CACHED_DEFAULT_VALUES.get(type);
-			return supplier != null ? supplier.get() : null;
-		}
-
-		if (DEFAULT_VALUES.containsKey(type)) {
-			supplier = (Supplier<R>) DEFAULT_VALUES.get(type);
+		Supplier<?> supplier = CACHED_DEFAULT_VALUES.get(type);
+		if (!CACHED_DEFAULT_VALUES.containsKey(type)) {
+			supplier = DEFAULT_VALUES.get(type);
+			if (supplier == null) {
+				for (Map.Entry<Class<?>, Supplier<?>> entry : DEFAULT_VALUES.entrySet()) {
+					if (entry.getKey().isAssignableFrom(type)) {
+						supplier = entry.getValue();
+						break;
+					}
+				}
+			}
 			CACHED_DEFAULT_VALUES.put(type, supplier);
-			return supplier.get();
 		}
 
-		for (Map.Entry<Class<?>, Supplier<?>> entry : DEFAULT_VALUES.entrySet()) {
-			if (!entry.getKey().isAssignableFrom(type)) continue;
-			supplier = (Supplier<R>) entry.getValue();
-			break;
-		}
-
-		CACHED_DEFAULT_VALUES.put(type, supplier);
-		return supplier != null ? supplier.get() : null;
+		Object value = supplier == null ? null : supplier.get();
+		return type.isInstance(value) ? type.cast(value) : null;
 	}
 
 	private static void assertIsOperationsDoneLoading() {

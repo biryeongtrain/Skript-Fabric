@@ -8,6 +8,7 @@ import ch.njol.skript.util.StringMode;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Nullable;
 import org.skriptlang.skript.lang.converter.Converters;
+import org.skriptlang.skript.lang.event.SkriptEvent;
 import org.skriptlang.skript.lang.properties.handlers.base.ExpressionPropertyHandler;
 
 /**
@@ -29,6 +30,11 @@ public interface TypedValueHandler<Type, ValueType> extends ExpressionPropertyHa
 		if (value == null)
 			return null;
 		return ExprSubnodeValue.convertedValue(value, expected);
+	}
+
+	default <Converted> @Nullable Converted convert(Type propertyHolder, SkriptEvent event, ClassInfo<Converted> expected) {
+		ValueType value = convert(event, propertyHolder);
+		return value == null ? null : ExprSubnodeValue.convertedValue(value, expected);
 	}
 
 	/**

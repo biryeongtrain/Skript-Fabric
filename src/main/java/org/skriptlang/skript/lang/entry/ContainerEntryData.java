@@ -13,7 +13,6 @@ import org.skriptlang.skript.lang.entry.EntryValidator.EntryValidatorBuilder;
 public class ContainerEntryData extends EntryData<EntryContainer> {
 
 	private final EntryValidator entryValidator;
-	private @Nullable EntryContainer entryContainer;
 
 	public ContainerEntryData(String key, boolean optional, EntryValidator entryValidator) {
 		super(key, null, optional);
@@ -43,21 +42,20 @@ public class ContainerEntryData extends EntryData<EntryContainer> {
 
 	@Override
 	public @Nullable EntryContainer getValue(Node node) {
-		return entryContainer;
+		SectionNode section = matchingSection(node);
+		return section == null ? null : entryValidator.validate(section);
 	}
 
 	@Override
 	public boolean canCreateWith(Node node) {
-		if (!(node instanceof SectionNode sectionNode))
-			return false;
+		return getValue(node) != null;
+	}
+
+	@Nullable SectionNode matchingSection(Node node) {
+		if (!(node instanceof SectionNode section))
+			return null;
 		String key = node.getKey();
-		if (key == null)
-			return false;
-		key = ScriptLoader.replaceOptions(key);
-		if (!getKey().equalsIgnoreCase(key))
-			return false;
-		entryContainer = entryValidator.validate(sectionNode);
-		return true;
+		return key != null && getKey().equalsIgnoreCase(ScriptLoader.replaceOptions(key)) ? section : null;
 	}
 
 }

@@ -125,16 +125,13 @@ public interface PropertyBaseSyntax<Handler extends PropertyHandler<?>> {
 
 			// get property
 			var propertyInfo = closestInfo.getPropertyInfo(property);
-			if (propertyInfo != null) {
-				var clonedHandler = propertyInfo.handler().newInstance();
-				if (clonedHandler.init(expr, expr.getParser())) {
-					// overwrite with cloned handler
-					//noinspection unchecked
-					propertyInfo = new Property.PropertyInfo<>(propertyInfo.property(), (Handler) clonedHandler);
-				} else {
-					propertyInfo = null; // failed to init, invalid property
-				}
-			}
+			if (propertyInfo == null)
+				continue;
+			var clonedHandler = propertyInfo.handler().newInstance();
+			if (!clonedHandler.init(expr, expr.getParser()))
+				continue;
+			//noinspection unchecked
+			propertyInfo = new Property.PropertyInfo<>(propertyInfo.property(), (Handler) clonedHandler);
 			ClassInfo<?> classInfo = Classes.getSuperClassInfo(returnType);
 			propertyInfos.put(classInfo.getC(), propertyInfo);
 			propertyInfos.put(closestInfo.getC(), propertyInfo);

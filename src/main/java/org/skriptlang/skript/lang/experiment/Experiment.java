@@ -5,6 +5,7 @@ import ch.njol.skript.patterns.SkriptPattern;
 import ch.njol.skript.registrations.Feature;
 import org.jetbrains.annotations.ApiStatus;
 
+import java.util.Arrays;
 import java.util.Objects;
 
 /**
@@ -72,6 +73,7 @@ class ConstantExperiment implements Experiment {
 
 	private final String codeName;
 	private final SkriptPattern compiledPattern;
+	private final SkriptPattern[] alternatives;
 	private final LifeCycle phase;
 
 	ConstantExperiment(String codeName, LifeCycle phase) {
@@ -81,17 +83,9 @@ class ConstantExperiment implements Experiment {
 	ConstantExperiment(String codeName, LifeCycle phase, String... patterns) {
 		this.codeName = codeName;
 		this.phase = phase;
-		switch (patterns.length) {
-			case 0:
-				this.compiledPattern = PatternCompiler.compile(codeName);
-				break;
-			case 1:
-				this.compiledPattern = PatternCompiler.compile(patterns[0]);
-				break;
-			default:
-				this.compiledPattern = PatternCompiler.compile(String.join("|", patterns));
-				break;
-		}
+		this.compiledPattern = PatternCompiler.compile(patterns.length == 0 ? codeName : String.join("|", patterns));
+		this.alternatives = patterns.length <= 1 ? new SkriptPattern[]{compiledPattern}
+			: Arrays.stream(patterns).map(PatternCompiler::compile).toArray(SkriptPattern[]::new);
 	}
 
 	@Override
@@ -111,7 +105,13 @@ class ConstantExperiment implements Experiment {
 
 	@Override
 	public boolean matches(String text) {
-		return codeName.equals(text);
+		if (codeName.equalsIgnoreCase(text))
+			return true;
+		for (SkriptPattern pattern : alternatives) {
+			if (pattern.match(text) != null)
+				return true;
+		}
+		return false;
 	}
 
 	@Override

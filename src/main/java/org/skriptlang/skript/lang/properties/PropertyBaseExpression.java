@@ -9,6 +9,7 @@ import ch.njol.skript.lang.util.SimpleExpression;
 import ch.njol.skript.util.LiteralUtils;
 import ch.njol.skript.util.Utils;
 import ch.njol.util.Kleenean;
+import com.google.common.primitives.Primitives;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -21,7 +22,7 @@ import org.skriptlang.skript.lang.properties.handlers.base.ExpressionPropertyHan
 import java.lang.reflect.Array;
 import java.util.*;
 import java.util.function.Function;
-import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 /**
@@ -50,12 +51,16 @@ public abstract class PropertyBaseExpression<Handler extends ExpressionPropertyH
 
 	@Override
 	public boolean init(Expression<?>[] expressions, int matchedPattern, Kleenean isDelayed, ParseResult parseResult) {
-		if (!LiteralUtils.canInitSafely(LiteralUtils.defendExpression(expressions[0])))
+		return initProperty(expressions[0]);
+	}
+
+	protected boolean initProperty(Expression<?> source) {
+		if (!LiteralUtils.canInitSafely(LiteralUtils.defendExpression(source)))
 			return false; // don't use bad types error message if it's just a nonsense expression.
 
-		this.expr = PropertyBaseSyntax.asProperty(property, expressions[0]);
+		this.expr = PropertyBaseSyntax.asProperty(property, source);
 		if (expr == null) {
-			Skript.error(getBadTypesErrorMessage(expressions[0]));
+			Skript.error(getBadTypesErrorMessage(source));
 			return false;
 		}
 
@@ -66,13 +71,8 @@ public abstract class PropertyBaseExpression<Handler extends ExpressionPropertyH
 			return false; // no name property found
 		}
 
-		// determine CIP usage
-		for (var propertyInfo : properties.values()) {
-			if (propertyInfo.handler().requiresSourceExprChange()) {
-				useCIP = true;
-				break;
-			}
-		}
+		useCIP = properties.values().stream().anyMatch(info -> info.handler().requiresSourceExprChange());
+		changeDetails.clear();
 
 		// determine possible return types
 		returnTypes = getPropertyReturnTypes(properties, Handler::possibleReturnTypes);
@@ -83,24 +83,29 @@ public abstract class PropertyBaseExpression<Handler extends ExpressionPropertyH
 	protected Class<?> @NotNull [] getPropertyReturnTypes(@NotNull PropertyMap<Handler> properties, Function<Handler, Class<?>[]> getReturnType) {
 		return properties.values().stream()
 			.flatMap((propertyInfo) -> Arrays.stream(getReturnType.apply(propertyInfo.handler())))
-			.filter(type -> type != Object.class)
+			.map(PropertyBaseExpression::elementType)
+			.distinct()
 			.toArray(Class<?>[]::new);
+	}
+
+	protected static Class<?> elementType(Class<?> type) {
+		return Primitives.wrap(Utils.getComponentType(type));
 	}
 
 	@Override
 	protected Object @Nullable [] get(SkriptEvent event) {
 		return expr.stream(event)
+			.filter(Objects::nonNull)
 			.flatMap(source -> {
 				var handler = properties.getHandler(source.getClass());
-				if (handler == null) {
-					return null; // no property info found, skip
-				}
+				if (handler == null)
+					return Stream.empty();
 				var value = convert(event, handler, source);
-				// flatten arrays
-				if (value != null && value.getClass().isArray()) {
-					return Arrays.stream(((Object[]) value));
-				}
-				return Stream.of(value);
+				if (value instanceof Object[] array)
+					return Arrays.stream(array);
+				if (value != null && value.getClass().isArray())
+					return IntStream.range(0, Array.getLength(value)).mapToObj(i -> Array.get(value, i));
+				return Stream.ofNullable(value);
 			})
 			.filter(Objects::nonNull)
 			.toArray(size -> (Object[]) Array.newInstance(getReturnType(), size));
@@ -123,82 +128,50 @@ public abstract class PropertyBaseExpression<Handler extends ExpressionPropertyH
 		return ((ExpressionPropertyHandler<T, ?>) handler).convert(event, source);
 	}
 
-    @Override
+	private final Map<ChangeMode, Map<Class<?>, Class<?>[]>> changeDetails = new EnumMap<>(ChangeMode.class);
+
+	@Override
 	public Class<?> @Nullable [] acceptChange(ChangeMode mode) {
-		// check for CIP acceptance
-		Set<Class<?>> changableTypes = Set.of();
-		if (useCIP) {
-             changableTypes = properties.keySet().stream()
-                    .filter(type -> Changer.ChangerUtils.acceptsChange(expr, ChangeMode.SET, type))
-                    .collect(Collectors.toSet());
-
-			if (changableTypes.isEmpty())
-				return null;
-		}
-
+		Map<Class<?>, Class<?>[]> details = new HashMap<>();
+		changeDetails.put(mode, details);
+		boolean acceptsWithoutDelta = false;
 		Set<Class<?>> allowedChangeTypes = new HashSet<>();
 		for (var entry : properties.entrySet()) {
 			Class<?> propertyType = entry.getKey();
-			var propertyInfo = entry.getValue();
-			// cip check
-			if (useCIP && !changableTypes.contains(propertyType)) {
-				changeDetails.storeTypes(mode, propertyInfo, null);
+			if (useCIP && !Changer.ChangerUtils.acceptsChange(expr, ChangeMode.SET, propertyType)) {
+				details.put(propertyType, null);
+				continue;
 			}
-			// store change info for this class.
-			Class<?>[] types = propertyInfo.handler().acceptChange(mode);
-			changeDetails.storeTypes(mode, propertyInfo, types);
-			if (types != null) {
-				if (mode == ChangeMode.DELETE || mode == ChangeMode.RESET) {
-					// if we are deleting or resetting, we can accept any type
-					return new Class[0];
-				} else {
-					allowedChangeTypes.addAll(Arrays.asList(types));
-				}
-			}
+			Class<?>[] types = entry.getValue().handler().acceptChange(mode);
+			details.put(propertyType, types);
+			if (types == null)
+				continue;
+			if (mode == ChangeMode.DELETE || mode == ChangeMode.RESET)
+				acceptsWithoutDelta = true;
+			else
+				Collections.addAll(allowedChangeTypes, types);
 		}
-		if (allowedChangeTypes.isEmpty()) {
-			return null; // no types accepted
-		}
-		return allowedChangeTypes.toArray(new Class[0]);
-	}
-
-	private final ChangeDetails changeDetails = new ChangeDetails();
-
-	class ChangeDetails extends EnumMap<ChangeMode, Map<PropertyInfo<Handler>, Class<?>[]>> {
-
-		public ChangeDetails() {
-			super(ChangeMode.class);
-		}
-
-		public void storeTypes(ChangeMode mode, PropertyInfo<Handler> propertyInfo, Class<?>[] types) {
-			Map<PropertyInfo<Handler>, Class<?>[]> map = computeIfAbsent(mode, k -> new HashMap<>());
-			map.put(propertyInfo, types);
-		}
-
-		public Class<?>[] getTypes(ChangeMode mode, PropertyInfo<Handler> propertyInfo) {
-			Map<PropertyInfo<Handler>, Class<?>[]> map = get(mode);
-			if (map != null) {
-				return map.get(propertyInfo);
-			}
-			return null; // no types found for this mode and property info
-		}
-
+		if (acceptsWithoutDelta)
+			return new Class<?>[0];
+		return allowedChangeTypes.isEmpty() ? null : allowedChangeTypes.toArray(Class<?>[]::new);
 	}
 
 	@Override
 	public void change(SkriptEvent event, Object @Nullable [] delta, ChangeMode mode) {
-
+		Map<Class<?>, Class<?>[]> details = changeDetails.get(mode);
+		if (details == null)
+			return;
 		Function<Object, ?> updateTypeFunction = (propertyHaver) -> {
+			if (propertyHaver == null)
+				return null;
+			Class<?> holderType = properties.resolve(propertyHaver.getClass());
+			if (holderType == null)
+				return propertyHaver;
 
-			PropertyInfo<Handler> propertyInfo = properties.get(propertyHaver.getClass());
-			if (propertyInfo == null) {
-				return null; // no property info found, skip
-			}
-
-			// check against allowed change types
-			Class<?>[] allowedTypes = changeDetails.getTypes(mode, propertyInfo);
+			Class<?>[] allowedTypes = details.get(holderType);
 			if (allowedTypes == null)
-				return null; // no types accepted for this mode and property info
+				return propertyHaver;
+			PropertyInfo<Handler> propertyInfo = properties.get(holderType);
 
 			// delete and reset do not care about types
 			if (mode == ChangeMode.DELETE || mode == ChangeMode.RESET) {
@@ -231,7 +204,7 @@ public abstract class PropertyBaseExpression<Handler extends ExpressionPropertyH
 				Converters.convert(verifiedDelta, newDelta, flatAllowedTypes);
 				for (Object object : newDelta) {
 					if (object == null) { // conversion failed
-						return null;
+						return propertyHaver;
 					}
 				}
 				verifiedDelta = newDelta;
@@ -245,8 +218,7 @@ public abstract class PropertyBaseExpression<Handler extends ExpressionPropertyH
 
 		if (useCIP) {
 			// Change the underlying expression to propagate changes.
-			//noinspection rawtypes,unchecked
-			expr.changeInPlace(event, (Function) updateTypeFunction);
+			expr.changeInPlace(event, updateTypeFunction::apply);
 		} else {
 			expr.stream(event).forEach(updateTypeFunction::apply);
 		}
@@ -254,7 +226,8 @@ public abstract class PropertyBaseExpression<Handler extends ExpressionPropertyH
 
 	@Override
 	public boolean isSingle() {
-		return expr.isSingle();
+		return expr.isSingle() && properties.values().stream().noneMatch(info ->
+			info.handler().returnType().isArray() || Arrays.stream(info.handler().possibleReturnTypes()).anyMatch(Class::isArray));
 	}
 
 	@Override
